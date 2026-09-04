@@ -3,202 +3,213 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>Gem Mines - Neon Casino</title>
+<title>Gem Mines &middot; Neon Casino</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/design-system.css') }}">
 <script src="{{ url_for('static', filename='js/engine.js') }}"></script>
 <style>
+/* GEM MINES — the tension is "bank now or take one more tile", so the live
+   cash-out value is the largest number on screen once a round is running. */
 .mines-bg {
   position: fixed; inset: 0; z-index: -1;
   background:
-    radial-gradient(ellipse 80% 55% at 50% 0%, rgba(34,211,238,0.18), transparent 60%),
-    radial-gradient(ellipse 60% 50% at 15% 95%, rgba(34,211,238,0.10), transparent 60%),
-    var(--bg-primary);
+    radial-gradient(ellipse 80% 55% at 50% 0%, rgba(34,211,238,0.20), transparent 60%),
+    radial-gradient(ellipse 60% 50% at 15% 95%, rgba(34,211,238,0.11), transparent 60%),
+    var(--surface-base);
 }
-.game-title { color: #22d3ee; }
-.game-subtitle { color: rgba(6,182,212,0.6); }
+.cabinet { --cab-hue: var(--game-mines); }
+.cabinet-inner.mines-screen { padding: 12px; background: rgba(0,0,0,0.35); }
+
+.mines-readout {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.readout {
+  text-align: center;
+  padding: 8px 6px;
+  border-radius: 11px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--line);
+}
+.readout .lbl {
+  display: block;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.11em;
+  color: var(--text-faint);
+  margin-bottom: 2px;
+}
+.readout .val {
+  font-family: var(--font-mono);
+  font-size: 17px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.readout.payout { border-color: rgba(46,224,106,0.4); background: rgba(46,224,106,0.08); }
+.readout.payout .val { color: var(--brand-green-500); }
+.readout.mult .val { color: var(--brand-gold-500); }
+.readout.gems .val { color: var(--brand-cyan-500); }
+
 .mines-grid {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  gap: 8px;
-  width: 100%;
-  max-width: 360px;
-  margin-bottom: 12px;
+  gap: 7px;
 }
 .mines-grid .tile {
   aspect-ratio: 1;
-  background: var(--bg-card);
+  min-height: 46px;
+  display: grid;
+  place-items: center;
+  font-size: 22px;
   border-radius: var(--radius-sm);
-  border: 1.5px solid rgba(255,255,255,0.06);
+  background: var(--surface-raised);
+  border: 1.5px solid var(--line);
   cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 24px;
-  transition: all 0.2s ease;
-  min-height: 52px;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
+  transition: transform var(--dur-fast) var(--ease), border-color var(--dur-mid) var(--ease), background var(--dur-mid) var(--ease);
 }
 .mines-grid .tile:hover:not(.revealed):not(.disabled) {
-  border-color: rgba(6,182,212,0.3);
-  background: var(--bg-card-hover);
+  transform: translateY(-2px);
+  border-color: rgba(34,211,238,0.5);
+  background: var(--surface-hover);
 }
+.mines-grid .tile.disabled { cursor: default; opacity: 0.55; }
+.mines-grid .tile.revealed { cursor: default; }
 .mines-grid .tile.revealed.gem {
-  background: rgba(6,182,212,0.15);
-  border-color: rgba(6,182,212,0.3);
-  cursor: default;
-  animation: gemReveal 0.4s ease;
+  background: rgba(34,211,238,0.16);
+  border-color: rgba(34,211,238,0.45);
+  animation: gemReveal 0.36s var(--ease-back);
 }
-.mines-grid .tile.disabled { cursor: default; opacity: 0.6; }
 .mines-grid .tile.revealed.bomb {
-  background: rgba(239,68,68,0.15);
-  border-color: rgba(239,68,68,0.3);
-  cursor: default;
-  animation: bombReveal 0.4s ease;
+  background: rgba(255,77,94,0.16);
+  border-color: rgba(255,77,94,0.45);
+  animation: bombReveal 0.36s var(--ease);
 }
 @keyframes gemReveal {
-  0% { transform: scale(0.8); opacity: 0; box-shadow: 0 0 0 rgba(6,182,212,0); }
-  50% { transform: scale(1.15); }
-  100% { transform: scale(1); opacity: 1; box-shadow: 0 0 20px rgba(6,182,212,0.2); }
+  0%   { transform: scale(0.75); opacity: 0; }
+  55%  { transform: scale(1.14); }
+  100% { transform: scale(1); opacity: 1; box-shadow: 0 0 18px rgba(34,211,238,0.28); }
 }
 @keyframes bombReveal {
-  0% { transform: scale(0.8); }
-  30% { transform: scale(1.3); }
+  0%   { transform: scale(0.8); }
+  35%  { transform: scale(1.28); }
   100% { transform: scale(1); }
 }
-.mines-info {
-  width: 100%;
-  max-width: 360px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 8px 0;
-  font-size: 14px;
-}
-.mines-info .mult-label { color: var(--text-secondary); }
-.mines-info .mult-value {
-  font-family: var(--font-mono);
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--accent-gold);
-}
-.mines-info .gems-label { color: var(--text-secondary); }
-.mines-info .gems-value {
-  font-family: var(--font-mono);
-  font-weight: 600;
-  color: var(--accent-cyan);
-}
-.mines-controls {
-  width: 100%;
-  max-width: 360px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.mine-count-select {
+
+.mine-count {
   display: flex;
   gap: 6px;
+  align-items: center;
   justify-content: center;
+  flex-wrap: wrap;
+  margin-top: 12px;
 }
-.mine-count-select button {
-  padding: 6px 14px;
-  font-size: 13px;
-  font-weight: 600;
+.mine-count .lead { font-size: 12px; color: var(--text-secondary); }
+.mine-count button {
+  min-width: 40px;
+  min-height: 34px;
+  padding: 6px 12px;
+  font-family: var(--font-main);
+  font-size: 12.5px;
+  font-weight: 700;
   border-radius: var(--radius-pill);
-  border: 1.5px solid rgba(255,255,255,0.08);
+  border: 1px solid var(--line);
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
-  transition: all 0.15s ease;
-  min-height: 38px;
+  transition: all var(--dur-mid) var(--ease);
 }
-.mine-count-select button.active {
-  border-color: var(--accent-cyan);
-  color: var(--text-primary);
-  background: rgba(6,182,212,0.12);
+.mine-count button:hover { color: var(--text-primary); border-color: var(--line-strong); }
+.mine-count button.active {
+  border-color: var(--brand-cyan-500);
+  color: var(--brand-cyan-500);
+  background: rgba(34,211,238,0.14);
 }
-.result-line {
-  font-size: 14px;
-  text-align: center;
-  min-height: 24px;
-  color: var(--text-secondary);
-  margin-top: 4px;
-}
+#cashoutBtn { display: none; }
+#cashoutBtn.show { display: inline-flex; }
+#betBtn.hide { display: none; }
 </style>
 </head>
 <body>
-<div class="mines-bg"></div>
-<a href="/lobby" class="back-btn">&#8592;</a>
-<div class="top-bar">
-  <div class="balance-wrap">
-    <span class="balance-label">Bankroll</span>
-    <span class="balance-value" data-value="{{ tokens }}">${{ tokens }}</span>
-  </div>
-  <div class="stats-wrap">
-    <span class="stat">&nbsp;<span class="stat-streak">{{ stats.streak }}</span></span>
-    <span class="stat">W<span class="stat-wins">{{ stats.wins }}</span></span>
-    <span class="stat">L<span class="stat-losses">{{ stats.losses }}</span></span>
-  </div>
-</div>
+<div class="mines-bg" aria-hidden="true"></div>
+<a href="/lobby" class="back-btn" title="Back to lobby">&#8592;</a>
+{% include 'partials/hud.html' %}
 
 <div class="page active">
-  <div class="game-title">&#9878;&#65039; Gem Mines</div>
-  <div class="game-subtitle">Reveal gems. Dodge bombs. Cash out anytime.</div>
+  <div class="cabinet">
+    <div class="cabinet-marquee">
+      <span class="rule"></span>
+      <span class="cabinet-title">&#128142; GEM MINES</span>
+      <span class="rule"></span>
+    </div>
 
-  <div class="mines-grid" id="minesGrid"></div>
+    <div class="mines-readout">
+      <div class="readout mult"><span class="lbl">Multiplier</span><span class="val" id="multValue">1.00x</span></div>
+      <div class="readout payout"><span class="lbl">Cash out</span><span class="val">$<span id="cashoutAmount">0</span></span></div>
+      <div class="readout gems"><span class="lbl">Gems</span><span class="val"><span id="gemCount">0</span>/22</span></div>
+    </div>
 
-  <div class="mines-info">
-    <div><span class="mult-label">Multiplier</span> <span class="mult-value" id="multValue">1.00x</span></div>
-    <div><span class="gems-label">Gems</span> <span class="gems-value"><span id="gemCount">0</span>/22</span></div>
-  </div>
-
-  <div class="mines-controls">
-    <div class="bet-area">
-      <div class="bet-row">
-        <div class="bet-input">
-          <span style="color:var(--text-secondary)">$</span>
-          <input type="number" id="betInput" value="10" min="5" step="5">
-        </div>
-        <button class="bet-quick" data-amount="10">10</button>
-        <button class="bet-quick" data-amount="25">25</button>
-        <button class="bet-quick" data-amount="50">50</button>
-        <button class="bet-quick" data-amount="100">100</button>
+    <div class="cabinet-screen">
+      <div class="cabinet-inner mines-screen">
+        <div class="mines-grid" id="minesGrid"></div>
       </div>
     </div>
-    <div class="mine-count-select">
-      <span style="color:var(--text-secondary);font-size:13px;display:flex;align-items:center">Bombs:</span>
+
+    <div class="mine-count">
+      <span class="lead">Bombs</span>
       <button data-mines="1">1</button>
       <button data-mines="3" class="active">3</button>
       <button data-mines="5">5</button>
       <button data-mines="8">8</button>
+      <button data-mines="12">12</button>
     </div>
-    <button class="btn btn-cyan btn-lg" id="betBtn" style="background:linear-gradient(135deg,#06b6d4,#0891b2);color:#fff;box-shadow:0 4px 14px rgba(6,182,212,0.35)">&#9878;&#65039; Start Mining</button>
-    <button class="btn btn-green btn-lg" id="cashoutBtn" style="display:none">&#128176; Cash Out ($<span id="cashoutAmount">0</span>)</button>
+
+    {% include 'partials/loyalty.html' %}
   </div>
-  <div class="result-line" id="resultLine"></div>
+
+  <div class="result-line" id="resultLine">More bombs, bigger multipliers. Bank whenever you like.</div>
 </div>
 
-<div id="game-over-overlay">
-  <h2>BANKRUPT</h2>
-  <p>Your chips have run out. Start a new session?</p>
-  <button class="btn btn-gold btn-lg" onclick="(function(){CasinoEngine.API.resetTokens().then(function(r){if(r.ok){CasinoEngine.GameState.setFromData(r);document.getElementById('game-over-overlay').classList.remove('active')}})})()">Play Again</button>
+<div class="bet-dock">
+  <div class="bet-dock-inner">
+    <div class="bet-input">
+      <span class="ds-faint">$</span>
+      <input type="number" id="betInput" value="10" min="5" step="5" aria-label="Bet amount">
+    </div>
+    <button class="bet-quick" data-amount="10">10</button>
+    <button class="bet-quick" data-amount="25">25</button>
+    <button class="bet-quick" data-amount="100">100</button>
+    <button class="bet-quick" data-amount="half">½</button>
+    <button class="bet-quick" data-amount="max">Max</button>
+    <button class="ds-btn ds-btn--primary ds-grow" id="betBtn">&#128142; Start Mining</button>
+    <button class="ds-btn ds-btn--positive ds-grow ds-btn--urge-positive" id="cashoutBtn">&#128176; Cash Out</button>
+  </div>
 </div>
+
+{% include 'partials/gameover.html' %}
 
 <script>
 window.__APP__ = {
   user: {{ user | tojson }},
   tokens: {{ tokens }},
   stats: {{ stats | tojson }},
+  level: {{ level | tojson }},
   game: "mines",
   min_bet: {{ min_bet }}
 };
 (function() {
   'use strict';
-  const GS = CasinoEngine.GameState;
-  const API = CasinoEngine.API;
-  const sound = CasinoEngine.sound;
+  const CE = window.CasinoEngine;
+  const GS = CE.GameState;
+  const API = CE.API;
+  const sound = CE.sound;
   GS.currentGame = 'mines';
+  CE.Hud.start();
+  CE.Loyalty.mount();
+  CE.wireBetControls();
 
-  const GRID_SIZE = 5;
   const TOTAL_TILES = 25;
   const gridEl = document.getElementById('minesGrid');
   const betInput = document.getElementById('betInput');
@@ -209,6 +220,8 @@ window.__APP__ = {
   const cashoutAmount = document.getElementById('cashoutAmount');
   const resultLine = document.getElementById('resultLine');
 
+  const GEMS = ['◆','◇','⚅','⚆','◎','●'];
+
   let bombs = 3;
   let board = [];
   let revealed = [];
@@ -217,23 +230,14 @@ window.__APP__ = {
   let betAmount = 0;
   let currentBetId = null;
 
-  document.querySelectorAll('.bet-quick').forEach(function(btn) {
+  document.querySelectorAll('.mine-count button').forEach(function(btn) {
     btn.addEventListener('click', function() {
-      betInput.value = parseInt(this.dataset.amount);
-      document.querySelectorAll('.bet-quick').forEach(function(b) { b.classList.remove('active'); });
+      if (gameActive) return;                 // never change the odds mid-round
+      bombs = parseInt(this.dataset.mines, 10);
+      document.querySelectorAll('.mine-count button').forEach(function(b) { b.classList.remove('active'); });
       this.classList.add('active');
       sound.click();
-    });
-  });
-
-  document.querySelectorAll('.mine-count-select button').forEach(function(btn) {
-    btn.addEventListener('click', function() {
-      bombs = parseInt(this.dataset.mines);
-      document.querySelectorAll('.mine-count-select button').forEach(function(b) { b.classList.remove('active'); });
-      this.classList.add('active');
-      sound.click();
-      if (!gameActive) resetBoard();
-      else { resetBoard(); }
+      resetBoard();
     });
   });
 
@@ -242,8 +246,7 @@ window.__APP__ = {
     for (let i = 0; i < revealedCount; i++) {
       prob *= (TOTAL_TILES - totalBombs - i) / (TOTAL_TILES - i);
     }
-    const fair = 1 / prob;
-    return Math.floor(fair * 0.95 * 100) / 100;
+    return Math.floor((1 / prob) * 0.95 * 100) / 100;
   }
 
   function initBoard() {
@@ -252,14 +255,14 @@ window.__APP__ = {
     for (let i = 0; i < TOTAL_TILES; i++) positions.push(i);
     for (let i = positions.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
-      [positions[i], positions[j]] = [positions[j], positions[i]];
+      const t = positions[i]; positions[i] = positions[j]; positions[j] = t;
     }
     for (let i = 0; i < bombs; i++) board[positions[i]] = 'bomb';
     revealed = Array(TOTAL_TILES).fill(false);
     gemsRevealed = 0;
     gameActive = true;
-    betBtn.style.display = 'none';
-    cashoutBtn.style.display = 'none';
+    betBtn.classList.add('hide');
+    cashoutBtn.classList.remove('show');
     updateDisplay();
     renderGrid();
   }
@@ -269,12 +272,13 @@ window.__APP__ = {
     board = [];
     revealed = [];
     gemsRevealed = 0;
-    betBtn.style.display = 'flex';
-    cashoutBtn.style.display = 'none';
+    betBtn.classList.remove('hide');
+    cashoutBtn.classList.remove('show');
     multValue.textContent = '1.00x';
     gemCount.textContent = '0';
     cashoutAmount.textContent = '0';
-    resultLine.textContent = '';
+    document.querySelector('.readout.gems .val').innerHTML =
+      '<span id="gemCount">0</span>/' + (TOTAL_TILES - bombs);
     renderGrid();
   }
 
@@ -286,126 +290,104 @@ window.__APP__ = {
       tile.dataset.index = i;
       if (revealed[i]) {
         tile.classList.add('revealed');
-        if (board[i] === 'bomb') {
-          tile.classList.add('bomb');
-          tile.textContent = '\u{1F4A3}';
-        } else {
-          tile.classList.add('gem');
-          const gemTypes = ['\u25C6','\u25C7','\u2685','\u2686','\u25CE','\u25CF'];
-          tile.textContent = gemTypes[i % gemTypes.length];
-        }
+        if (board[i] === 'bomb') { tile.classList.add('bomb'); tile.textContent = '💣'; }
+        else { tile.classList.add('gem'); tile.textContent = GEMS[i % GEMS.length]; }
       }
       if (!gameActive) tile.classList.add('disabled');
-      tile.addEventListener('click', function() { handleTileClick(parseInt(this.dataset.index)); });
+      tile.addEventListener('click', function() { handleTileClick(parseInt(this.dataset.index, 10)); });
       gridEl.appendChild(tile);
     }
-  }
-
-  async function handleTileClick(index) {
-    if (!gameActive || revealed[index]) return;
-    if (board[index] === 'bomb') {
-      revealed[index] = true;
-      revealAll();
-      sound.explosion();
-      const lossResult = await API.recordLoss(currentBetId);
-      if (lossResult.ok) {
-        GS.balance = lossResult.tokens;
-        GS.setStats(lossResult.stats);
-      }
-      GS.checkGameOver();
-      resultLine.textContent = 'BOOM! Hit a mine.';
-      gameActive = false;
-      const pt = new CasinoEngine.ParticleSystem();
-      pt.burst(40, ['#ef4444','#dc2626','#f87171']);
-      gridEl.classList.add('shake');
-      setTimeout(function() { gridEl.classList.remove('shake'); }, 500);
-      setTimeout(resetBoard, 1500);
-      renderGrid();
-      return;
-    }
-    revealed[index] = true;
-    gemsRevealed++;
-    if (gemsRevealed >= 1 && cashoutBtn.style.display === 'none') {
-      cashoutBtn.style.display = 'flex';
-    }
-    sound.reveal();
-    updateDisplay();
-    renderGrid();
-    if (gemsRevealed === TOTAL_TILES - bombs) {
-      cashOut();
-    }
-  }
-
-  function revealAll() {
-    for (let i = 0; i < TOTAL_TILES; i++) {
-      if (board[i] === 'bomb') revealed[i] = true;
-    }
-    renderGrid();
   }
 
   function updateDisplay() {
     const mult = calcMultiplier(gemsRevealed, bombs);
     multValue.textContent = mult.toFixed(2) + 'x';
-    gemCount.textContent = gemsRevealed;
-    if (gameActive) {
-      const winVal = Math.floor(betAmount * mult);
-      cashoutAmount.textContent = winVal;
+    const gc = document.getElementById('gemCount');
+    if (gc) gc.textContent = gemsRevealed;
+    cashoutAmount.textContent = gameActive
+      ? Math.floor(betAmount * mult).toLocaleString('en-US') : '0';
+  }
+
+  async function handleTileClick(index) {
+    if (!gameActive || revealed[index]) return;
+
+    if (board[index] === 'bomb') {
+      revealed[index] = true;
+      for (let i = 0; i < TOTAL_TILES; i++) if (board[i] === 'bomb') revealed[i] = true;
+      gameActive = false;
+      renderGrid();
+      sound.explosion();
+      new CE.ParticleSystem().burst(40, ['#ff4d5e', '#dc2626', '#ff8f99']);
+      gridEl.classList.add('shake');
+      setTimeout(function() { gridEl.classList.remove('shake'); }, 500);
+
+      const lossResult = await API.recordLoss(currentBetId);
+      GS.applyResult(lossResult);
+      GS.checkGameOver();
+      CE.Loyalty.refresh();
+
+      const wouldHave = Math.floor(betAmount * calcMultiplier(gemsRevealed, bombs));
+      resultLine.textContent = gemsRevealed > 0
+        ? 'Boom. You were holding ' + CE.money(wouldHave) + ' at ' + gemsRevealed + ' gems.'
+        : 'Boom — first tile.';
+      setTimeout(resetBoard, 1600);
+      return;
     }
+
+    revealed[index] = true;
+    gemsRevealed++;
+    cashoutBtn.classList.add('show');
+    sound.reveal();
+    updateDisplay();
+    renderGrid();
+    if (gemsRevealed === TOTAL_TILES - bombs) cashOut();
   }
 
   async function cashOut() {
-    if (!gameActive) return;
+    if (!gameActive || gemsRevealed === 0) return;
+    gameActive = false;
     const mult = calcMultiplier(gemsRevealed, bombs);
     const winAmount = Math.floor(betAmount * mult);
+
     const result = await API.recordWin(currentBetId, winAmount);
-    if (result.ok) {
-      GS.balance = result.tokens;
-      GS.setStats(result.stats);
-    }
+    GS.applyResult(result);
     GS.checkGameOver();
+    CE.Loyalty.refresh();
+
     sound.cashOut();
-    resultLine.textContent = 'Cashed out ' + gemsRevealed + ' gems at ' + mult.toFixed(2) + 'x for $' + winAmount + '!';
-    gameActive = false;
-    const pt = new CasinoEngine.ParticleSystem();
-    pt.burst(40, ['#06b6d4','#22d3ee','#ffd700','#22c55e']);
+    resultLine.textContent = 'Banked ' + gemsRevealed + ' gems at ' + mult.toFixed(2) + 'x for ' + CE.money(winAmount) + '.';
+    CE.Toast.win('Cashed out at ' + mult.toFixed(2) + 'x', '+' + CE.money(winAmount));
+    CE.celebrate(mult, ['#22d3ee', '#2ee06a', '#ffd24a']);
+    renderGrid();
     setTimeout(resetBoard, 2000);
   }
 
   async function startGame() {
-    const amt = parseInt(betInput.value) || CasinoEngine.MIN_BET;
+    const amt = parseInt(betInput.value, 10) || CE.MIN_BET;
     if (amt > GS.balance) {
-      resultLine.textContent = 'Not enough chips!';
+      resultLine.textContent = 'Not enough chips for that stake.';
       GS.checkGameOver();
       return;
     }
     const result = await API.placeBet('mines', amt);
-    if (!result.ok) {
-      resultLine.textContent = result.error || 'Bet failed';
-      return;
-    }
-    GS.balance = result.tokens;
+    if (!result.ok) { resultLine.textContent = result.error || 'Bet failed'; return; }
+    GS.setBalance(result.tokens);
     currentBetId = result.bet_id;
     betAmount = amt;
-    initBoard();
     sound.click();
-    GS.updateUI();
+    resultLine.textContent = 'Pick a tile. Bank any time.';
+    initBoard();
   }
 
   betBtn.addEventListener('click', function() {
-    if (GS.balance < CasinoEngine.MIN_BET) {
-      resultLine.textContent = 'Not enough chips!';
-      GS.checkGameOver();
-      return;
-    }
+    if (GS.balance < CE.MIN_BET) { GS.checkGameOver(); return; }
     startGame();
   });
-
-  cashoutBtn.addEventListener('click', function() {
-    if (gameActive && gemsRevealed > 0) cashOut();
-  });
+  cashoutBtn.addEventListener('click', function() { cashOut(); });
 
   resetBoard();
   GS.setFromData(window.__APP__);
+  GS.checkGameOver();
 })();
 </script>
 </body>

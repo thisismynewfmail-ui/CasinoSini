@@ -3,193 +3,174 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>Fortune Wheel - Neon Casino</title>
+<title>Fortune Wheel &middot; Neon Casino</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/design-system.css') }}">
 <script src="{{ url_for('static', filename='js/engine.js') }}"></script>
 <style>
+/* FORTUNE WHEEL — one spin, one outcome. The wheel is the hero; the legend
+   below states the real odds of each segment rather than only its payout. */
 .wheel-bg {
   position: fixed; inset: 0; z-index: -1;
   background:
-    radial-gradient(ellipse 80% 55% at 50% 0%, rgba(255,210,74,0.16), transparent 60%),
-    radial-gradient(ellipse 60% 50% at 15% 95%, rgba(245,165,36,0.10), transparent 60%),
-    var(--bg-primary);
+    radial-gradient(ellipse 80% 55% at 50% 0%, rgba(255,210,74,0.18), transparent 60%),
+    radial-gradient(ellipse 60% 50% at 15% 95%, rgba(245,165,36,0.11), transparent 60%),
+    var(--surface-base);
 }
-.game-title { color: #fbbf24; }
-.game-subtitle { color: rgba(251,191,36,0.6); }
-.wheel-canvas-wrap {
+.cabinet { --cab-hue: var(--game-wheel); }
+.wheel-stage {
+  position: relative;
   width: 100%;
-  max-width: 360px;
+  max-width: 340px;
   aspect-ratio: 1;
-  background: var(--bg-card);
+  margin: 4px auto 0;
+}
+.wheel-ring {
+  position: absolute;
+  inset: 0;
   border-radius: 50%;
   overflow: hidden;
-  margin: 0 auto 12px;
-  position: relative;
-  border: 3px solid rgba(255,215,0,0.15);
-  box-shadow: 0 0 40px rgba(255,215,0,0.08), inset 0 0 40px rgba(0,0,0,0.3);
+  background: var(--surface-void);
+  border: 3px solid rgba(255,210,74,0.30);
+  box-shadow: 0 0 44px rgba(255,210,74,0.16), inset 0 0 44px rgba(0,0,0,0.45);
+  transition: box-shadow var(--dur-slow) var(--ease);
 }
-#wheelCanvas {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
+.wheel-ring.win  { box-shadow: 0 0 60px rgba(46,224,106,0.40), inset 0 0 44px rgba(0,0,0,0.45); }
+.wheel-ring.lose { box-shadow: 0 0 60px rgba(255,77,94,0.32), inset 0 0 44px rgba(0,0,0,0.45); }
+#wheelCanvas { width: 100%; height: 100%; display: block; }
 .wheel-indicator {
   position: absolute;
-  top: -12px; left: 50%;
+  top: -10px; left: 50%;
   transform: translateX(-50%);
   width: 0; height: 0;
-  border-left: 12px solid transparent;
-  border-right: 12px solid transparent;
-  border-top: 20px solid var(--accent-gold);
+  border-left: 13px solid transparent;
+  border-right: 13px solid transparent;
+  border-top: 22px solid var(--brand-gold-500);
   z-index: 5;
-  filter: drop-shadow(0 0 6px rgba(255,215,0,0.6));
+  filter: drop-shadow(0 0 8px rgba(255,210,74,0.7));
 }
-.wheel-center {
+.wheel-hub {
   position: absolute;
   top: 50%; left: 50%;
   transform: translate(-50%,-50%);
-  width: 50px; height: 50px;
+  width: 58px; height: 58px;
   border-radius: 50%;
-  background: var(--bg-primary);
-  border: 3px solid var(--accent-gold);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 20px;
-  font-weight: 800;
-  color: var(--accent-gold);
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  background: var(--surface-void);
+  border: 3px solid var(--brand-gold-500);
+  box-shadow: 0 0 22px rgba(255,210,74,0.28);
   pointer-events: none;
   z-index: 3;
-  box-shadow: 0 0 20px rgba(255,215,0,0.2);
 }
-.wheel-controls {
-  width: 100%;
-  max-width: 380px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.segment-legend {
+.legend {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   justify-content: center;
-  margin-bottom: 4px;
+  margin-top: 13px;
 }
-.segment-legend .leg {
+.legend .leg {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken);
+  border: 1px solid var(--line);
   font-size: 11px;
   color: var(--text-secondary);
 }
-.segment-legend .leg .swatch {
-  width: 10px; height: 10px;
-  border-radius: 2px;
-}
-.result-line {
-  font-size: 14px;
-  text-align: center;
-  min-height: 24px;
-  color: var(--text-secondary);
-  margin-top: 4px;
-}
+.legend .swatch { width: 9px; height: 9px; border-radius: 2px; flex-shrink: 0; }
+.legend .odds { font-family: var(--font-mono); font-size: 10px; color: var(--text-faint); }
 </style>
 </head>
 <body>
-<div class="wheel-bg"></div>
-<a href="/lobby" class="back-btn">&#8592;</a>
-<div class="top-bar">
-  <div class="balance-wrap">
-    <span class="balance-label">Bankroll</span>
-    <span class="balance-value" data-value="{{ tokens }}">${{ tokens }}</span>
-  </div>
-  <div class="stats-wrap">
-    <span class="stat">&nbsp;<span class="stat-streak">{{ stats.streak }}</span></span>
-    <span class="stat">W<span class="stat-wins">{{ stats.wins }}</span></span>
-    <span class="stat">L<span class="stat-losses">{{ stats.losses }}</span></span>
-  </div>
-</div>
+<div class="wheel-bg" aria-hidden="true"></div>
+<a href="/lobby" class="back-btn" title="Back to lobby">&#8592;</a>
+{% include 'partials/hud.html' %}
 
 <div class="page active">
-  <div class="game-title">&#127920; Fortune Wheel</div>
-  <div class="game-subtitle">Spin the wheel. Watch it decelerate. Claim your fate.</div>
-
-  <div class="wheel-canvas-wrap">
-    <canvas id="wheelCanvas"></canvas>
-    <div class="wheel-indicator"></div>
-    <div class="wheel-center">&#127920;</div>
-  </div>
-
-  <div class="segment-legend" id="segmentLegend"></div>
-
-  <div class="wheel-controls">
-    <div class="bet-area">
-      <div class="bet-row">
-        <div class="bet-input">
-          <span style="color:var(--text-secondary)">$</span>
-          <input type="number" id="betInput" value="10" min="5" step="5">
-        </div>
-        <button class="bet-quick" data-amount="10">10</button>
-        <button class="bet-quick" data-amount="25">25</button>
-        <button class="bet-quick" data-amount="50">50</button>
-        <button class="bet-quick" data-amount="100">100</button>
-      </div>
+  <div class="cabinet">
+    <div class="cabinet-marquee">
+      <span class="rule"></span>
+      <span class="cabinet-title">&#127905; FORTUNE WHEEL</span>
+      <span class="rule"></span>
     </div>
-    <button class="btn btn-gold btn-lg" id="spinBtn">&#127920; Spin the Wheel</button>
+
+    <div class="wheel-stage">
+      <div class="wheel-ring" id="wheelRing">
+        <canvas id="wheelCanvas"></canvas>
+      </div>
+      <div class="wheel-indicator"></div>
+      <div class="wheel-hub">&#127905;</div>
+    </div>
+
+    <div class="legend" id="segmentLegend"></div>
+    {% include 'partials/loyalty.html' %}
   </div>
-  <div class="result-line" id="resultLine"></div>
+
+  <div class="result-line" id="resultLine">One spin, one multiplier. Half the wheel pays nothing.</div>
 </div>
 
-<div id="game-over-overlay">
-  <h2>BANKRUPT</h2>
-  <p>Your chips have run out. Start a new session?</p>
-  <button class="btn btn-gold btn-lg" onclick="(function(){CasinoEngine.API.resetTokens().then(function(r){if(r.ok){CasinoEngine.GameState.setFromData(r);document.getElementById('game-over-overlay').classList.remove('active')}})})()">Play Again</button>
+<div class="bet-dock">
+  <div class="bet-dock-inner">
+    <div class="bet-input">
+      <span class="ds-faint">$</span>
+      <input type="number" id="betInput" value="10" min="5" step="5" aria-label="Bet amount">
+    </div>
+    <button class="bet-quick" data-amount="10">10</button>
+    <button class="bet-quick" data-amount="25">25</button>
+    <button class="bet-quick" data-amount="100">100</button>
+    <button class="bet-quick" data-amount="half">½</button>
+    <button class="bet-quick" data-amount="max">Max</button>
+    <button class="ds-btn ds-btn--primary ds-grow" id="spinBtn">&#127905; Spin the Wheel</button>
+  </div>
 </div>
+
+{% include 'partials/gameover.html' %}
 
 <script>
 window.__APP__ = {
   user: {{ user | tojson }},
   tokens: {{ tokens }},
   stats: {{ stats | tojson }},
+  level: {{ level | tojson }},
   game: "wheel",
   min_bet: {{ min_bet }}
 };
 (function() {
   'use strict';
-  const GS = CasinoEngine.GameState;
-  const API = CasinoEngine.API;
-  const sound = CasinoEngine.sound;
+  const CE = window.CasinoEngine;
+  const GS = CE.GameState;
+  const API = CE.API;
+  const sound = CE.sound;
   GS.currentGame = 'wheel';
+  CE.Hud.start();
+  CE.Loyalty.mount();
+  CE.wireBetControls();
 
   const canvas = document.getElementById('wheelCanvas');
   const ctx = canvas.getContext('2d');
+  const ring = document.getElementById('wheelRing');
   const spinBtn = document.getElementById('spinBtn');
   const betInput = document.getElementById('betInput');
   const resultLine = document.getElementById('resultLine');
   const legendEl = document.getElementById('segmentLegend');
 
   const SEGMENTS = 20;
+  const LOSE = { mult: 0, label: '0x', color: '#3d3a4d', name: 'Lose' };
   const SEG_DATA = [
-    { mult: 5,  label: '5x',  color: '#ffd700', name: 'Jackpot' },
-    { mult: 0,  label: '0x',  color: '#4a4a5a', name: 'Lose' },
-    { mult: 1.5, label: '1.5x', color: '#a78bfa', name: 'Nice' },
-    { mult: 0,  label: '0x',  color: '#4a4a5a', name: 'Lose' },
-    { mult: 2,  label: '2x',  color: '#f87171', name: 'Good' },
-    { mult: 0,  label: '0x',  color: '#4a4a5a', name: 'Lose' },
-    { mult: 1,  label: '1x',  color: '#60a5fa', name: 'OK' },
-    { mult: 0,  label: '0x',  color: '#4a4a5a', name: 'Lose' },
-    { mult: 1.5, label: '1.5x', color: '#a78bfa', name: 'Nice' },
-    { mult: 0,  label: '0x',  color: '#4a4a5a', name: 'Lose' },
-    { mult: 2,  label: '2x',  color: '#f87171', name: 'Good' },
-    { mult: 0,  label: '0x',  color: '#4a4a5a', name: 'Lose' },
-    { mult: 1,  label: '1x',  color: '#60a5fa', name: 'OK' },
-    { mult: 0,  label: '0x',  color: '#4a4a5a', name: 'Lose' },
-    { mult: 1,  label: '1x',  color: '#60a5fa', name: 'OK' },
-    { mult: 0,  label: '0x',  color: '#4a4a5a', name: 'Lose' },
-    { mult: 3,  label: '3x',  color: '#34d399', name: 'Big' },
-    { mult: 0,  label: '0x',  color: '#4a4a5a', name: 'Lose' },
-    { mult: 1,  label: '1x',  color: '#60a5fa', name: 'OK' },
-    { mult: 0,  label: '0x',  color: '#4a4a5a', name: 'Lose' },
+    { mult: 5,   label: '5x',   color: '#ffd24a', name: 'Jackpot' }, LOSE,
+    { mult: 1.5, label: '1.5x', color: '#a855f7', name: 'Nice' },    LOSE,
+    { mult: 2,   label: '2x',   color: '#ff8f99', name: 'Good' },    LOSE,
+    { mult: 1,   label: '1x',   color: '#60a5fa', name: 'Push' },    LOSE,
+    { mult: 1.5, label: '1.5x', color: '#a855f7', name: 'Nice' },    LOSE,
+    { mult: 2,   label: '2x',   color: '#ff8f99', name: 'Good' },    LOSE,
+    { mult: 1,   label: '1x',   color: '#60a5fa', name: 'Push' },    LOSE,
+    { mult: 1,   label: '1x',   color: '#60a5fa', name: 'Push' },    LOSE,
+    { mult: 3,   label: '3x',   color: '#2ee06a', name: 'Big' },     LOSE,
+    { mult: 1,   label: '1x',   color: '#60a5fa', name: 'Push' },    LOSE,
   ];
 
   let angle = 0;
@@ -198,203 +179,155 @@ window.__APP__ = {
   let spinVelocity = 0;
   let betAmount = 0;
   let currentBetId = null;
-  let tickTimer = 0;
   let lastSeg = -1;
 
   function resize() {
     const rect = canvas.parentElement.getBoundingClientRect();
-    const size = rect.width * 2;
+    const size = Math.max(1, rect.width) * 2;
     canvas.width = size;
     canvas.height = size;
     canvas.style.width = rect.width + 'px';
-    canvas.style.height = rect.height + 'px';
+    canvas.style.height = rect.width + 'px';
     drawWheel();
   }
-  resize();
-  window.addEventListener('resize', resize);
 
   function drawWheel() {
     const w = canvas.width, h = canvas.height;
     const cx = w / 2, cy = h / 2;
-    const r = Math.min(cx, cy) * 0.88;
+    const r = Math.min(cx, cy) * 0.94;
     ctx.clearRect(0, 0, w, h);
-
     const segAngle = (Math.PI * 2) / SEGMENTS;
 
     for (let i = 0; i < SEGMENTS; i++) {
       const startAngle = angle + i * segAngle;
-      const endAngle = startAngle + segAngle;
-
       ctx.beginPath();
       ctx.moveTo(cx, cy);
-      ctx.arc(cx, cy, r, startAngle, endAngle);
+      ctx.arc(cx, cy, r, startAngle, startAngle + segAngle);
       ctx.closePath();
-
-      const seg = SEG_DATA[i];
-      ctx.fillStyle = seg.color;
+      ctx.fillStyle = SEG_DATA[i].color;
       ctx.fill();
-
-      ctx.strokeStyle = 'rgba(0,0,0,0.3)';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(0,0,0,0.34)';
+      ctx.lineWidth = 1.5;
       ctx.stroke();
 
       const midAngle = startAngle + segAngle / 2;
-      const labelR = r * 0.65;
-      const lx = cx + Math.cos(midAngle) * labelR;
-      const ly = cy + Math.sin(midAngle) * labelR;
-
+      const lx = cx + Math.cos(midAngle) * r * 0.68;
+      const ly = cy + Math.sin(midAngle) * r * 0.68;
       ctx.save();
       ctx.translate(lx, ly);
       ctx.rotate(midAngle + Math.PI / 2);
-      ctx.fillStyle = '#fff';
-      ctx.font = 'bold ' + (w * 0.035) + 'px system-ui';
+      ctx.fillStyle = SEG_DATA[i].mult === 0 ? 'rgba(255,255,255,0.5)' : '#0a0713';
+      ctx.font = 'bold ' + (w * 0.038) + 'px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(seg.label, 0, 0);
+      ctx.fillText(SEG_DATA[i].label, 0, 0);
       ctx.restore();
     }
-
-    ctx.beginPath();
-    ctx.arc(cx, cy, r * 0.08, 0, Math.PI * 2);
-    ctx.fillStyle = '#0d1117';
-    ctx.fill();
-    ctx.strokeStyle = '#ffd700';
-    ctx.lineWidth = 3;
-    ctx.stroke();
   }
 
+  /* The legend states the true frequency of each outcome, taken from the
+     segment table itself — not a marketing approximation. */
   function renderLegend() {
     const seen = {};
-    legendEl.innerHTML = '';
-    SEG_DATA.forEach(function(seg) {
-      if (seen[seg.name]) return;
-      seen[seg.name] = true;
-      const div = document.createElement('div');
-      div.className = 'leg';
-      div.innerHTML = '<span class="swatch" style="background:' + seg.color + '"></span> ' + seg.name + ' ' + seg.label;
-      legendEl.appendChild(div);
-    });
+    const counts = {};
+    SEG_DATA.forEach(function(s) { counts[s.name] = (counts[s.name] || 0) + 1; });
+    legendEl.innerHTML = SEG_DATA.filter(function(s) {
+      if (seen[s.name]) return false;
+      seen[s.name] = true;
+      return true;
+    }).map(function(s) {
+      const pct = Math.round(counts[s.name] / SEGMENTS * 100);
+      return '<span class="leg"><span class="swatch" style="background:' + s.color + '"></span>' +
+        s.name + ' ' + s.label + ' <span class="odds">' + pct + '%</span></span>';
+    }).join('');
   }
 
   async function spin() {
     if (spinning) return;
-    const amt = parseInt(betInput.value) || CasinoEngine.MIN_BET;
+    const amt = parseInt(betInput.value, 10) || CE.MIN_BET;
     if (amt > GS.balance) {
-      resultLine.textContent = 'Not enough chips!';
+      resultLine.textContent = 'Not enough chips for that stake.';
       GS.checkGameOver();
       return;
     }
     const result = await API.placeBet('wheel', amt);
-    if (!result.ok) {
-      resultLine.textContent = result.error || 'Bet failed';
-      return;
-    }
-    GS.balance = result.tokens;
+    if (!result.ok) { resultLine.textContent = result.error || 'Bet failed'; return; }
+
+    GS.setBalance(result.tokens);
     currentBetId = result.bet_id;
     betAmount = amt;
     spinning = true;
     spinBtn.disabled = true;
-    resultLine.textContent = 'Spinning...';
+    ring.classList.remove('win', 'lose');
+    resultLine.textContent = 'Spinning…';
     sound.click();
 
     spinVelocity = 0.25 + Math.random() * 0.15;
-    tickTimer = 0;
     lastSeg = -1;
-
     if (animId) cancelAnimationFrame(animId);
     animId = requestAnimationFrame(updateSpin);
-    GS.updateUI();
   }
 
   function updateSpin() {
     spinVelocity *= 0.985;
     angle += spinVelocity;
-    tickTimer += spinVelocity;
-
-    const currentSeg = Math.floor((angle % (Math.PI * 2)) / (Math.PI * 2 / SEGMENTS)) % SEGMENTS;
-    if (currentSeg !== lastSeg) {
-      lastSeg = currentSeg;
-      sound.tick();
-    }
-
+    const seg = Math.floor((angle % (Math.PI * 2)) / (Math.PI * 2 / SEGMENTS)) % SEGMENTS;
+    if (seg !== lastSeg) { lastSeg = seg; sound.tick(); }
     drawWheel();
-
-    if (spinVelocity > 0.001) {
-      animId = requestAnimationFrame(updateSpin);
-    } else {
-      resolveSpin();
-    }
+    if (spinVelocity > 0.001) animId = requestAnimationFrame(updateSpin);
+    else resolveSpin();
   }
 
-  function resolveSpin() {
-    const normalizedAngle = ((angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-    const segIndex = Math.floor(normalizedAngle / (Math.PI * 2 / SEGMENTS)) % SEGMENTS;
-    const seg = SEG_DATA[segIndex];
-    const multiplier = seg.mult;
-    const winAmount = Math.floor(betAmount * multiplier);
+  async function resolveSpin() {
+    const norm = ((angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    const idx = Math.floor(norm / (Math.PI * 2 / SEGMENTS)) % SEGMENTS;
+    const seg = SEG_DATA[idx];
+    const winAmount = Math.floor(betAmount * seg.mult);
 
-    if (multiplier > 0) {
-      API.recordWin(currentBetId, winAmount).then(function(r) {
-        if (r.ok) { GS.balance = r.tokens; GS.setStats(r.stats); GS.updateUI(); }
-      });
-      resultLine.textContent = 'Landed on ' + seg.name + '! ' + multiplier + 'x = $' + winAmount + '!';
-      if (multiplier >= 5) {
+    if (seg.mult > 0) {
+      ring.classList.add('win');
+      const r = await API.recordWin(currentBetId, winAmount);
+      GS.applyResult(r);
+      resultLine.textContent = seg.name + ' — ' + seg.mult + 'x pays ' + CE.money(winAmount) + '.';
+      if (seg.mult >= 3) {
         sound.jackpot();
-        const pt = new CasinoEngine.ParticleSystem();
-        pt.burst(80, ['#ffd700','#fbbf24','#f59e0b','#22c55e','#6366f1']);
-        canvas.parentElement.classList.add('shake');
-        setTimeout(function() { canvas.parentElement.classList.remove('shake'); }, 500);
-      } else if (multiplier >= 2) {
-        sound.bigWin();
-        const pt = new CasinoEngine.ParticleSystem();
-        pt.burst(40, ['#ffd700','#fbbf24']);
+        CE.celebrate(seg.mult, ['#ffd24a', '#f5a524', '#2ee06a', '#6366f1']);
+        CE.Toast.win(seg.name + ' — ' + seg.mult + 'x', '+' + CE.money(winAmount));
+      } else if (seg.mult > 1) {
+        CE.celebrate(seg.mult, ['#ffd24a', '#f5a524']);
+        CE.Toast.win(seg.mult + 'x', '+' + CE.money(winAmount));
       } else {
         sound.win();
       }
     } else {
-      API.recordLoss(currentBetId).then(function(r) {
-        if (r.ok) { GS.balance = r.tokens; GS.setStats(r.stats); GS.updateUI(); }
-      });
-      resultLine.textContent = 'Landed on ' + seg.name + '. Better luck next spin.';
+      ring.classList.add('lose');
+      const r = await API.recordLoss(currentBetId);
+      GS.applyResult(r);
+      resultLine.textContent = 'Landed on a blank. Nothing back this spin.';
       sound.lose();
-      canvas.parentElement.style.boxShadow = '0 0 40px rgba(239,68,68,0.2)';
-      setTimeout(function() {
-        canvas.parentElement.style.boxShadow = '0 0 40px rgba(255,215,0,0.08), inset 0 0 40px rgba(0,0,0,0.3)';
-      }, 600);
     }
-    GS.checkGameOver();
 
-    canvas.parentElement.classList.add('shake');
-    setTimeout(function() { canvas.parentElement.classList.remove('shake'); }, 300);
+    GS.checkGameOver();
+    CE.Loyalty.refresh();
 
     setTimeout(function() {
       spinning = false;
       spinBtn.disabled = false;
+      ring.classList.remove('win', 'lose');
       animId = null;
-    }, 500);
+    }, 900);
   }
 
   spinBtn.addEventListener('click', function() {
-    if (GS.balance < CasinoEngine.MIN_BET) {
-      resultLine.textContent = 'Not enough chips!';
-      GS.checkGameOver();
-      return;
-    }
+    if (GS.balance < CE.MIN_BET) { GS.checkGameOver(); return; }
     spin();
   });
 
-  document.querySelectorAll('.bet-quick').forEach(function(btn) {
-    btn.addEventListener('click', function() {
-      betInput.value = parseInt(this.dataset.amount);
-      document.querySelectorAll('.bet-quick').forEach(function(b) { b.classList.remove('active'); });
-      this.classList.add('active');
-      sound.click();
-    });
-  });
-
   renderLegend();
-  drawWheel();
+  resize();
+  window.addEventListener('resize', resize);
   GS.setFromData(window.__APP__);
+  GS.checkGameOver();
 })();
 </script>
 </body>

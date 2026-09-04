@@ -1,0 +1,16 @@
+{# Genie's Gold loyalty rail. Every game feeds the same wager-earned meter,
+   so progress follows the player across the whole floor. Rendered and
+   claimed by CasinoEngine.Loyalty. #}
+<div class="loyalty">
+  <div class="loyalty-head">
+    <span class="loyalty-name">&#129502; Genie's Gold Loyalty
+      <span class="loyalty-scope">· all games</span></span>
+    <span class="loyalty-tier" id="loyaltyTier">Tier 0</span>
+  </div>
+  <div class="ds-meter-track"><div class="ds-meter-fill" id="loyaltyFill"></div></div>
+  <div class="loyalty-foot">
+    <span id="loyaltyLabel" class="ds-muted">Every wager fills the meter.</span>
+    <button class="ds-btn ds-btn--positive ds-btn--sm ds-btn--urge-positive"
+            id="loyaltyClaim" style="display:none">Claim</button>
+  </div>
+</div>

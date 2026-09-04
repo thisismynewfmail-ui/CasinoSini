@@ -4,7 +4,8 @@ import secrets
 import threading
 import time
 import uuid
-from typing import Any, Dict, List, Optional
+from collections import deque
+from typing import Any, Deque, Dict, List, Optional
 
 from flask import (
     Flask, jsonify, make_response, redirect, render_template,
@@ -28,6 +29,57 @@ _jackpot_pools_lock = threading.Lock()
 _activity: Dict[str, float] = {}
 _activity_lock = threading.Lock()
 _ACTIVE_WINDOW_SEC = 120
+
+# Rolling feed of genuinely notable wins, newest last. Populated only by real
+# settled bets in /api/win, so nothing in it is invented.
+_recent_wins: Deque[Dict[str, Any]] = deque(maxlen=40)
+_recent_wins_lock = threading.Lock()
+
+_GAME_LABELS = {
+    "crash": "Aether Crash",
+    "mines": "Gem Mines",
+    "plinko": "Crystal Plinko",
+    "wheel": "Fortune Wheel",
+    "geniesgold": "Genie's Gold",
+}
+
+# Rank titles shown beside the player level, one step every five levels.
+_LEVEL_TITLES = [
+    "Newcomer", "Regular", "High Roller", "Whale", "Legend", "Icon",
+    "Mythic", "Immortal", "Ascendant", "Celestial", "Transcendent",
+    "Cosmic", "Eternal", "Infinite", "Beyond", "Apex", "Zenith",
+    "Paragon", "Sovereign", "Absolute",
+]
+
+_QUESTS = [
+    {"id": "play12", "label": "Play 12 rounds", "icon": "&#127922;",
+     "metric": "games_played", "target": 12, "reward": 120},
+    {"id": "win5", "label": "Win 5 rounds", "icon": "&#127942;",
+     "metric": "wins", "target": 5, "reward": 180},
+    {"id": "wager750", "label": "Wager $750", "icon": "&#128176;",
+     "metric": "total_wagered", "target": 750, "reward": 250},
+]
+_QUEST_METRICS = ("games_played", "wins", "total_wagered")
+
+
+def _record_win_feed(name: str, game: str, wagered: int, payout: int,
+                     kind: str = "win") -> None:
+    """Add a win to the live feed when it is actually worth showing."""
+    if payout <= 0:
+        return
+    mult = payout / wagered if wagered else 0
+    if kind != "jackpot" and not (mult >= 3 or payout >= 500):
+        return
+    with _recent_wins_lock:
+        _recent_wins.append({
+            "name": name,
+            "game": _GAME_LABELS.get(game, game),
+            "game_key": game,
+            "payout": int(payout),
+            "mult": round(mult, 2),
+            "kind": kind,
+            "ts": int(time.time()),
+        })
 
 
 def _bump_activity(username: str) -> None:
@@ -57,6 +109,27 @@ def set_config(cfg: Dict[str, Any]) -> None:
         _config_cache.update(cfg)
 
 
+def _ensure_quest_day(rec: Dict[str, Any]) -> Dict[str, Any]:
+    """Seed today's quest baseline before any stats can move.
+
+    This runs on every authenticated request, so the snapshot is always taken
+    ahead of the day's first settled round — otherwise rounds played before
+    the player happened to open the lobby would not count toward a quest.
+    """
+    today = time.strftime("%Y-%m-%d", time.localtime())
+    q = rec.get("quests") or {}
+    if q.get("date") == today:
+        return rec
+    stats = utils.get_stats(rec.get("username") or "")
+    rec["quests"] = {
+        "date": today,
+        "claimed": [],
+        "base": {m: int(stats.get(m, 0) or 0) for m in _QUEST_METRICS},
+    }
+    utils.save_user(rec)
+    return rec
+
+
 def _require_user() -> Optional[Dict[str, Any]]:
     uname = session.get("username")
     if not uname:
@@ -64,6 +137,7 @@ def _require_user() -> Optional[Dict[str, Any]]:
     rec = utils.load_user(uname)
     if rec:
         _bump_activity(rec.get("username") or uname)
+        _ensure_quest_day(rec)
     return rec
 
 
@@ -114,6 +188,15 @@ def create_app(base_dir: str) -> Flask:
 
     # ----------------------- Pages ----------------------------------------
 
+    @app.route("/favicon.ico")
+    def favicon():
+        """Browsers request this on every page; serve the house mark."""
+        path = os.path.join(static_dir, "img", "favicon.svg")
+        if os.path.exists(path):
+            return send_file(path, mimetype="image/svg+xml",
+                             max_age=60 * 60 * 24 * 30)
+        return ("", 204)
+
     @app.route("/")
     def root():
         if session.get("username"):
@@ -124,16 +207,22 @@ def create_app(base_dir: str) -> Flask:
     def login():
         if session.get("username"):
             return redirect(url_for("lobby"))
-        return render_template("login.html")
+        return render_template(
+            "login.html",
+            starting_tokens=int(get_config().get("casino", {}).get("starting_tokens", 1000)),
+        )
 
     @app.route("/lobby")
     def lobby():
         rec = _require_user()
         if not rec:
             return redirect(url_for("login"))
+        stats = utils.get_stats(rec["username"])
         return render_template("lobby.html", user=_public_user(rec),
                                tokens=utils.get_tokens(rec["username"]),
-                               stats=utils.get_stats(rec["username"]),
+                               stats=stats,
+                               level=_level_state(stats),
+                               game_stats=utils.get_game_stats(rec["username"]),
                                min_bet=int(get_config().get("casino", {}).get("min_bet", 5)))
 
     @app.route("/game/<name>")
@@ -143,11 +232,13 @@ def create_app(base_dir: str) -> Flask:
             return redirect(url_for("login"))
         if name not in ("crash", "mines", "plinko", "wheel", "geniesgold"):
             abort(404)
+        stats = utils.get_stats(rec["username"])
         return render_template(
             f"games/{name}.html",
             user=_public_user(rec),
             tokens=utils.get_tokens(rec["username"]),
-            stats=utils.get_stats(rec["username"]),
+            stats=stats,
+            level=_level_state(stats),
             game_name=name,
             min_bet=get_config().get("casino", {}).get("min_bet", 5),
         )
@@ -349,6 +440,21 @@ def create_app(base_dir: str) -> Flask:
         resp.headers["Cache-Control"] = f"public, max-age={60 * 60}"
         return resp
 
+    @app.get("/api/user/avatar/<username>")
+    def api_user_avatar(username):
+        """Another player's avatar, for the leaderboard.
+
+        The per-session endpoint above always serves the *logged-in* user, so
+        it cannot be used for other players. Returns 404 when the player has
+        no custom image, which lets the client fall back to their initial.
+        """
+        if not _require_user():
+            return _json_error("Not logged in.", 401)
+        path = utils.profile_image_path(username, "user")
+        if os.path.exists(path):
+            return send_file(path, mimetype="image/jpeg", max_age=300)
+        abort(404)
+
     # ----------------------- Casino API -----------------------------------
 
     @app.post("/api/bet")
@@ -420,12 +526,15 @@ def create_app(base_dir: str) -> Flask:
 
         new_tokens = utils.add_tokens(rec["username"], payout)
         stats = utils.update_stats_win(rec["username"], amount, payout)
+        utils.update_game_stats(rec["username"], bet["game"], True, amount, payout)
+        _record_win_feed(rec.get("name") or rec["username"], bet["game"], amount, payout)
 
         return jsonify({
             "ok": True,
             "tokens": new_tokens,
             "stats": stats,
             "payout": payout,
+            "level": _level_state(stats),
         })
 
     @app.post("/api/loss")
@@ -451,11 +560,13 @@ def create_app(base_dir: str) -> Flask:
 
         new_tokens = utils.get_tokens(rec["username"])
         stats = utils.update_stats_loss(rec["username"], amount)
+        utils.update_game_stats(rec["username"], bet["game"], False, amount, 0)
 
         return jsonify({
             "ok": True,
             "tokens": new_tokens,
             "stats": stats,
+            "level": _level_state(stats),
         })
 
     # ----------------------- Engagement: bonus / loyalty / leaderboard -----
@@ -577,6 +688,7 @@ def create_app(base_dir: str) -> Flask:
         for u in utils.list_users():
             uname = u.get("username") or ""
             s = utils.get_stats(uname)
+            lv = _level_state(s)
             rows.append({
                 "username": uname,
                 "name": u.get("name") or uname,
@@ -585,6 +697,8 @@ def create_app(base_dir: str) -> Flask:
                 "biggest": int(s.get("total_won", 0) or 0),
                 "avatar_ts": u.get("avatar_ts", 0) or 0,
                 "active": uname in active,
+                "level": lv["level"],
+                "title": lv["title"],
             })
         rows.sort(key=lambda r: r["tokens"], reverse=True)
         for i, r in enumerate(rows):
@@ -599,6 +713,135 @@ def create_app(base_dir: str) -> Flask:
             "me": me,
             "my_rank": my_rank,
         })
+
+    # ----------------------- Progression: XP / levels / quests -------------
+    #
+    # Player level is DERIVED from real lifetime activity, so it can never
+    # disagree with the account record. Quests measure a real delta against a
+    # snapshot taken the first time the player opens the game on a given day.
+
+    def _xp_for(stats: Dict[str, Any]) -> int:
+        return int(stats.get("games_played", 0) or 0) * 10 + \
+               int(stats.get("total_wagered", 0) or 0) // 5
+
+    def _level_state(stats: Dict[str, Any]) -> Dict[str, Any]:
+        xp = _xp_for(stats)
+        remaining, level, need = xp, 1, 500
+        while remaining >= need and level < 99:
+            remaining -= need
+            level += 1
+            need = int(need * 1.35)
+        return {
+            "level": level,
+            "xp": xp,
+            "into_level": remaining,
+            "level_need": need,
+            "progress": round(remaining / need, 4) if need else 0.0,
+            "title": _LEVEL_TITLES[min(level // 5, len(_LEVEL_TITLES) - 1)],
+        }
+
+    def _quest_state(rec: Dict[str, Any]) -> Dict[str, Any]:
+        stats = utils.get_stats(rec["username"])
+        q = rec.get("quests") or {}
+        today = _today_str()
+        if q.get("date") != today:
+            q = {"date": today, "claimed": [],
+                 "base": {m: int(stats.get(m, 0) or 0) for m in _QUEST_METRICS}}
+            rec["quests"] = q
+            utils.save_user(rec)
+        base, claimed = q.get("base", {}), q.get("claimed", [])
+        out = []
+        for d in _QUESTS:
+            done = int(stats.get(d["metric"], 0) or 0) - int(base.get(d["metric"], 0) or 0)
+            done = max(0, min(done, d["target"]))
+            out.append({
+                "id": d["id"], "label": d["label"], "icon": d["icon"],
+                "target": d["target"], "progress": done,
+                "reward": d["reward"],
+                "complete": done >= d["target"],
+                "claimed": d["id"] in claimed,
+                "pct": round(done / d["target"], 4),
+            })
+        return {"quests": out, "date": today,
+                "ready": sum(1 for x in out if x["complete"] and not x["claimed"])}
+
+    @app.get("/api/progression")
+    def api_progression():
+        rec = _require_user()
+        if not rec:
+            return _json_error("Not logged in.", 401)
+        stats = utils.get_stats(rec["username"])
+        return jsonify({"ok": True, "level": _level_state(stats),
+                        "quests": _quest_state(rec),
+                        "bonus": _bonus_state(rec),
+                        "loyalty": _loyalty_state(rec),
+                        "session": _session_state(rec),
+                        "tokens": utils.get_tokens(rec["username"])})
+
+    @app.post("/api/quests/claim")
+    def api_quest_claim():
+        rec = _require_user()
+        if not rec:
+            return _json_error("Not logged in.", 401)
+        d = request.get_json(silent=True) or {}
+        qid = (d.get("id") or "").strip()
+        state = _quest_state(rec)
+        target = next((q for q in state["quests"] if q["id"] == qid), None)
+        if not target:
+            return _json_error("Unknown quest.")
+        if not target["complete"]:
+            return jsonify({"ok": False, "error": "Not finished yet.", "quests": state})
+        if target["claimed"]:
+            return jsonify({"ok": False, "error": "Already claimed.", "quests": state})
+        rec = utils.load_user(rec["username"])
+        rec.setdefault("quests", {}).setdefault("claimed", []).append(qid)
+        utils.save_user(rec)
+        new_tokens = utils.add_tokens(rec["username"], target["reward"])
+        fresh = utils.load_user(rec["username"])
+        return jsonify({"ok": True, "tokens": new_tokens, "reward": target["reward"],
+                        "quests": _quest_state(fresh)})
+
+    # ----------------------- Session awareness -----------------------------
+    #
+    # A live read on the current sitting: how long, how many rounds, and the
+    # true net result. Players consistently misremember all three, so the
+    # panel shows the real number rather than an encouraging one.
+
+    def _session_state(rec: Dict[str, Any]) -> Dict[str, Any]:
+        stats = utils.get_stats(rec["username"])
+        started = session.get("sess_start")
+        if not started:
+            started = int(time.time())
+            session["sess_start"] = started
+            session["sess_tokens"] = utils.get_tokens(rec["username"])
+            session["sess_games"] = int(stats.get("games_played", 0) or 0)
+        net = utils.get_tokens(rec["username"]) - int(session.get("sess_tokens", 0))
+        rounds = int(stats.get("games_played", 0) or 0) - int(session.get("sess_games", 0))
+        return {
+            "started": started,
+            "elapsed_sec": max(0, int(time.time()) - int(started)),
+            "net": net,
+            "rounds": max(0, rounds),
+        }
+
+    @app.get("/api/session_stats")
+    def api_session_stats():
+        rec = _require_user()
+        if not rec:
+            return _json_error("Not logged in.", 401)
+        return jsonify({"ok": True, "session": _session_state(rec)})
+
+    # ----------------------- Live wins feed (real social proof) ------------
+
+    @app.get("/api/recent_wins")
+    def api_recent_wins():
+        rec = _require_user()
+        if not rec:
+            return _json_error("Not logged in.", 401)
+        with _recent_wins_lock:
+            feed = list(_recent_wins)
+        feed.reverse()
+        return jsonify({"ok": True, "wins": feed[:12]})
 
     @app.post("/api/reset_tokens")
     def api_reset_tokens():
@@ -708,6 +951,17 @@ def create_app(base_dir: str) -> Flask:
 
     # ----------------------- Genie's Gold Jackpot API ----------------------
 
+    @app.get("/api/public_stats")
+    def api_public_stats():
+        """Non-sensitive floor stats for the signed-out landing page."""
+        return jsonify({
+            "ok": True,
+            "players": len(utils.list_users()),
+            "active_now": len(_active_users()),
+            "grand_jackpot": int(get_jackpot_pools().get("grand", 0)),
+            "starting_tokens": int(get_config().get("casino", {}).get("starting_tokens", 1000)),
+        })
+
     @app.get("/api/geniesgold/jackpots")
     def api_geniesgold_jackpots():
         cfg = get_config().get("casino", {}).get("geniesgold", {})
@@ -749,12 +1003,16 @@ def create_app(base_dir: str) -> Flask:
 
         new_tokens = utils.add_tokens(rec["username"], payout)
         stats = utils.update_stats_win(rec["username"], bet["amount"], payout)
+        utils.update_game_stats(rec["username"], "geniesgold", True, bet["amount"], payout)
+        _record_win_feed(rec.get("name") or rec["username"], "geniesgold",
+                         bet["amount"], payout, kind="jackpot")
         return jsonify({
             "ok": True,
             "tokens": new_tokens,
             "stats": stats,
             "payout": payout,
             "tier": tier,
+            "level": _level_state(stats),
         })
 
     @app.post("/api/admin/geniesgold_config")

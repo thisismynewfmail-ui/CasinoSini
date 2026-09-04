@@ -1,0 +1,661 @@
+/* =========================================================================
+   NEON CASINO — DESIGN SYSTEM
+   The single source of truth for tokens and primitives. Loaded first by every
+   page (chrome pages AND game pages), so there is exactly one place where a
+   colour, radius, or easing curve is defined.
+
+   COLOUR IS ASSIGNED BY FUNCTION, NOT BY DECORATION
+   ---------------------------------------------------------------------
+   The palette is split into a raw brand ramp (never referenced directly by
+   components) and a semantic role layer (what components actually use). A
+   button is gold because it is THE primary action on the screen, not because
+   gold looks nice — so there is never more than one gold button in a view.
+
+     role              meaning                       example
+     --act-primary     the one action we want most   Spin, Claim, Play
+     --act-positive    banking a gain                Cash Out, Collect
+     --act-danger      risk / destructive / loss     Stop, bust states
+     --act-neutral     available but not urged       quick-bet chips, toggles
+     --act-quiet       recedes until hovered         back, secondary links
+
+   Saturation encodes priority: primary actions are fully saturated and carry
+   a glow, neutral controls are desaturated surface tones with no glow. That
+   difference is what makes the eye land in the intended order.
+   ========================================================================= */
+
+:root {
+  /* ---- Raw brand ramp (do not use directly in components) ---- */
+  --brand-gold-100: #fff3c4;
+  --brand-gold-300: #ffe27a;
+  --brand-gold-500: #ffd24a;
+  --brand-gold-700: #f5a524;
+  --brand-violet-300: #c4a8ff;
+  --brand-violet-500: #a855f7;
+  --brand-violet-700: #7c3aed;
+  --brand-indigo-500: #6366f1;
+  --brand-green-300: #4ef08a;
+  --brand-green-500: #2ee06a;
+  --brand-green-700: #15a34a;
+  --brand-red-300: #ff8f99;
+  --brand-red-500: #ff4d5e;
+  --brand-red-700: #dc2626;
+  --brand-cyan-500: #22d3ee;
+  --brand-pink-500: #f472d0;
+  --brand-magenta-500: #d946ef;
+
+  /* ---- Surfaces: a real elevation ladder ---- */
+  --surface-void:     #06040d;
+  --surface-base:     #0a0713;
+  --surface-raised:   #17111f;
+  --surface-overlay:  #1c1528;
+  --surface-hover:    #221830;
+  --surface-sunken:   rgba(0, 0, 0, 0.32);
+
+  /* ---- Text hierarchy ---- */
+  --text-primary:   #f5f1ff;
+  --text-secondary: #9d93b8;
+  --text-faint:     #6b6386;
+  --text-on-gold:   #1a1004;
+  --text-on-green:  #052e16;
+
+  /* ---- Hairlines ---- */
+  --line:        rgba(255, 255, 255, 0.07);
+  --line-strong: rgba(255, 255, 255, 0.14);
+
+  /* ---- SEMANTIC ACTION ROLES ---- */
+  --act-primary:      var(--brand-gold-500);
+  --act-primary-fill: linear-gradient(135deg, var(--brand-gold-300), var(--brand-gold-500) 45%, var(--brand-gold-700));
+  --act-primary-ink:  var(--text-on-gold);
+  --act-primary-glow: rgba(255, 210, 74, 0.45);
+
+  --act-positive:      var(--brand-green-500);
+  --act-positive-fill: linear-gradient(135deg, var(--brand-green-300), var(--brand-green-500) 55%, var(--brand-green-700));
+  --act-positive-ink:  var(--text-on-green);
+  --act-positive-glow: rgba(46, 224, 106, 0.45);
+
+  --act-danger:      var(--brand-red-500);
+  --act-danger-fill: linear-gradient(135deg, var(--brand-red-300), var(--brand-red-500) 55%, var(--brand-red-700));
+  --act-danger-ink:  #fff;
+  --act-danger-glow: rgba(255, 77, 94, 0.45);
+
+  --act-accent:      var(--brand-indigo-500);
+  --act-accent-fill: linear-gradient(135deg, var(--brand-indigo-500), var(--brand-violet-500));
+  --act-accent-ink:  #fff;
+  --act-accent-glow: rgba(99, 102, 241, 0.45);
+
+  /* ---- Per-game identity hues (one hue per game, used consistently) ---- */
+  --game-crash:      var(--brand-violet-500);
+  --game-mines:      var(--brand-cyan-500);
+  --game-plinko:     var(--brand-pink-500);
+  --game-wheel:      var(--brand-gold-500);
+  --game-geniesgold: var(--brand-magenta-500);
+
+  /* ---- Legacy aliases: existing markup keeps working unchanged ---- */
+  --bg-primary:    var(--surface-base);
+  --bg-deep:       var(--surface-void);
+  --bg-card:       var(--surface-raised);
+  --bg-card-hover: var(--surface-hover);
+  --bg-elevated:   var(--surface-overlay);
+  --accent-gold:   var(--brand-gold-500);
+  --accent-amber:  var(--brand-gold-700);
+  --accent-indigo: var(--brand-indigo-500);
+  --accent-green:  var(--brand-green-500);
+  --accent-red:    var(--brand-red-500);
+  --accent-purple: var(--brand-violet-500);
+  --accent-cyan:   var(--brand-cyan-500);
+  --accent-pink:   var(--brand-pink-500);
+  --grad-gold:  var(--act-primary-fill);
+  --grad-royal: var(--act-accent-fill);
+
+  /* ---- Typography ---- */
+  --font-main: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+
+  /* ---- Radii ---- */
+  --radius-sm:   10px;
+  --radius-md:   16px;
+  --radius-lg:   24px;
+  --radius-xl:   32px;
+  --radius-pill: 9999px;
+
+  /* ---- Elevation ---- */
+  --shadow-sm:   0 4px 14px rgba(0, 0, 0, 0.30);
+  --shadow-soft: 0 8px 24px rgba(0, 0, 0, 0.35);
+  --shadow-card: 0 18px 50px rgba(0, 0, 0, 0.50);
+  --shadow-lift: 0 26px 60px rgba(0, 0, 0, 0.58);
+
+  /* ---- Glows (reserved for elements that need attention) ---- */
+  --glow-subtle: 0 0 16px rgba(99, 102, 241, 0.35);
+  --glow-win:    0 0 26px rgba(46, 224, 106, 0.55);
+  --glow-gold:   0 0 26px rgba(255, 210, 74, 0.55);
+  --glow-indigo: 0 0 24px rgba(99, 102, 241, 0.45);
+  --glow-purple: 0 0 26px rgba(168, 85, 247, 0.55);
+
+  /* ---- Motion: one ladder, used everywhere ---- */
+  --ease:      cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-back: cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  --dur-fast:  0.12s;
+  --dur-mid:   0.24s;
+  --dur-slow:  0.42s;
+}
+
+/* =========================================================================
+   Reset & base
+   ========================================================================= */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  min-height: 100%;
+  font-family: var(--font-main);
+  color: var(--text-primary);
+  background: var(--surface-base);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* Numbers that change must never reflow their container. */
+.tabular, .ds-money, .balance-value, .ds-meter-value {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Visible focus for keyboard users only — never a mouse-click halo. */
+:focus-visible {
+  outline: 2px solid var(--brand-gold-500);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* =========================================================================
+   Motion primitives
+   ========================================================================= */
+@keyframes ds-rise      { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes ds-pulse     { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+@keyframes ds-shine     { 0% { transform: translateX(-100%); } 60%, 100% { transform: translateX(240%); } }
+@keyframes ds-float     { 0%, 100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-5px) rotate(4deg); } }
+@keyframes ds-shake     { 0%,100%{transform:translateX(0)} 15%{transform:translateX(-7px)} 30%{transform:translateX(7px)} 45%{transform:translateX(-5px)} 60%{transform:translateX(5px)} 75%{transform:translateX(-2px)} }
+@keyframes ds-breathe-gold {
+  0%, 100% { box-shadow: 0 6px 20px var(--act-primary-glow); }
+  50%      { box-shadow: 0 6px 30px rgba(255, 210, 74, 0.78); }
+}
+@keyframes ds-breathe-green {
+  0%, 100% { box-shadow: 0 4px 16px var(--act-positive-glow); }
+  50%      { box-shadow: 0 4px 26px rgba(46, 224, 106, 0.80); }
+}
+
+.ds-rise { animation: ds-rise var(--dur-slow) var(--ease) both; }
+.ds-rise-1 { animation-delay: 0.04s; }
+.ds-rise-2 { animation-delay: 0.08s; }
+.ds-rise-3 { animation-delay: 0.12s; }
+.ds-rise-4 { animation-delay: 0.16s; }
+.ds-rise-5 { animation-delay: 0.20s; }
+
+/* Anyone who asks for less motion gets a still, fully usable interface. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* =========================================================================
+   PRIMITIVE: Button  (.ds-btn + one role modifier)
+   ========================================================================= */
+.ds-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 24px;
+  min-height: 46px;
+  font-family: var(--font-main);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  text-decoration: none;
+  border: none;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  overflow: hidden;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform var(--dur-fast) var(--ease),
+    box-shadow var(--dur-mid) var(--ease),
+    filter var(--dur-mid) var(--ease),
+    background var(--dur-mid) var(--ease),
+    border-color var(--dur-mid) var(--ease);
+}
+/* Sheen sweep — a filled button confirms hover before the click lands. */
+.ds-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 -120%;
+  width: 60%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.34), transparent);
+  transform: skewX(-20deg);
+  transition: left var(--dur-slow) var(--ease);
+  pointer-events: none;
+}
+.ds-btn:hover  { transform: translateY(-2px); filter: brightness(1.06); }
+.ds-btn:hover::after { left: 130%; }
+.ds-btn:active { transform: translateY(0) scale(0.975); }
+.ds-btn:disabled, .ds-btn[aria-disabled="true"] {
+  opacity: 0.42;
+  cursor: not-allowed;
+  transform: none !important;
+  animation: none !important;
+  pointer-events: none;
+  filter: grayscale(0.3);
+}
+
+.ds-btn--primary {
+  background: var(--act-primary-fill);
+  color: var(--act-primary-ink);
+  box-shadow: 0 6px 20px var(--act-primary-glow), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+.ds-btn--primary:hover { box-shadow: 0 10px 32px rgba(255, 210, 74, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.5); }
+
+.ds-btn--positive {
+  background: var(--act-positive-fill);
+  color: var(--act-positive-ink);
+  box-shadow: 0 6px 20px var(--act-positive-glow), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.ds-btn--positive:hover { box-shadow: 0 10px 32px rgba(46, 224, 106, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+
+.ds-btn--danger {
+  background: var(--act-danger-fill);
+  color: var(--act-danger-ink);
+  box-shadow: 0 6px 20px var(--act-danger-glow);
+}
+.ds-btn--danger:hover { box-shadow: 0 10px 32px rgba(255, 77, 94, 0.62); }
+
+.ds-btn--accent {
+  background: var(--act-accent-fill);
+  color: var(--act-accent-ink);
+  box-shadow: 0 6px 20px var(--act-accent-glow);
+}
+.ds-btn--accent:hover { box-shadow: 0 10px 32px rgba(99, 102, 241, 0.62); }
+
+/* Neutral + quiet carry NO glow — that is what keeps them secondary. */
+.ds-btn--neutral {
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  border: 1.5px solid var(--line-strong);
+}
+.ds-btn--neutral:hover { background: var(--surface-hover); border-color: var(--brand-indigo-500); }
+
+.ds-btn--quiet {
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1.5px solid var(--line);
+}
+.ds-btn--quiet:hover { color: var(--text-primary); border-color: var(--line-strong); background: rgba(255, 255, 255, 0.04); }
+
+.ds-btn--sm { padding: 7px 16px; min-height: 36px; font-size: 13px; }
+.ds-btn--lg { padding: 15px 34px; min-height: 54px; font-size: 17px; }
+.ds-btn--block { width: 100%; }
+
+/* Reserved for the single highest-priority CTA in a view. */
+.ds-btn--urge { animation: ds-breathe-gold 2.2s var(--ease) infinite; }
+.ds-btn--urge-positive { animation: ds-breathe-green 1.9s var(--ease) infinite; }
+
+/* =========================================================================
+   PRIMITIVE: Panel
+   ========================================================================= */
+.ds-panel {
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+.ds-panel--flush { overflow: visible; }
+.ds-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.ds-panel-head h3 {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.ds-panel-body { padding: 16px 18px; }
+.ds-panel-foot {
+  padding: 11px 18px;
+  font-size: 11.5px;
+  color: var(--text-faint);
+  text-align: center;
+  border-top: 1px solid var(--line);
+}
+
+/* =========================================================================
+   PRIMITIVE: Meter (progress toward a reward)
+   ========================================================================= */
+.ds-meter { width: 100%; }
+.ds-meter-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 7px;
+}
+.ds-meter-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--text-secondary);
+}
+.ds-meter-value {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--brand-gold-500);
+}
+.ds-meter-track {
+  position: relative;
+  height: 11px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+.ds-meter-fill {
+  position: relative;
+  height: 100%;
+  width: 0;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, var(--brand-gold-700), var(--brand-gold-500) 60%, var(--brand-gold-100));
+  box-shadow: 0 0 14px rgba(255, 210, 74, 0.55);
+  transition: width 0.65s var(--ease);
+}
+.ds-meter-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+  animation: ds-shine 2.6s var(--ease) infinite;
+}
+.ds-meter-fill--xp {
+  background: linear-gradient(90deg, var(--brand-indigo-500), var(--brand-violet-500) 70%, var(--brand-violet-300));
+  box-shadow: 0 0 14px rgba(168, 85, 247, 0.55);
+}
+.ds-meter-fill--positive {
+  background: linear-gradient(90deg, var(--brand-green-700), var(--brand-green-500) 60%, var(--brand-green-300));
+  box-shadow: 0 0 14px rgba(46, 224, 106, 0.55);
+}
+.ds-meter--slim .ds-meter-track { height: 7px; }
+.ds-meter--full .ds-meter-fill { width: 100% !important; }
+
+/* =========================================================================
+   PRIMITIVE: Badge / pill
+   ========================================================================= */
+.ds-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  white-space: nowrap;
+}
+.ds-badge--gold     { background: rgba(255, 210, 74, 0.14); color: var(--brand-gold-500); border: 1px solid rgba(255, 210, 74, 0.38); }
+.ds-badge--accent   { background: rgba(99, 102, 241, 0.18); color: var(--brand-violet-300); border: 1px solid rgba(99, 102, 241, 0.38); }
+.ds-badge--positive { background: rgba(46, 224, 106, 0.14); color: var(--brand-green-500); border: 1px solid rgba(46, 224, 106, 0.36); }
+.ds-badge--danger   { background: rgba(255, 77, 94, 0.14); color: var(--brand-red-500); border: 1px solid rgba(255, 77, 94, 0.36); }
+.ds-badge--neutral  { background: rgba(255, 255, 255, 0.06); color: var(--text-secondary); border: 1px solid var(--line); }
+
+/* Live indicator — the dot pulses, the text does not. */
+.ds-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--brand-green-500);
+}
+.ds-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--brand-green-500);
+  box-shadow: 0 0 8px var(--brand-green-500);
+  animation: ds-pulse 1.7s var(--ease) infinite;
+  flex-shrink: 0;
+}
+
+/* =========================================================================
+   PRIMITIVE: Toast (immediate feedback on earnings)
+   ========================================================================= */
+.ds-toast-host {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 400;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  width: min(92vw, 420px);
+}
+.ds-toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 16px;
+  border-radius: var(--radius-pill);
+  background: rgba(23, 17, 31, 0.94);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-card);
+  font-size: 13.5px;
+  font-weight: 600;
+  animation: ds-rise var(--dur-mid) var(--ease) both;
+}
+.ds-toast.is-out { opacity: 0; transform: translateY(10px); transition: all var(--dur-mid) var(--ease); }
+.ds-toast-icon { font-size: 18px; line-height: 1; flex-shrink: 0; }
+.ds-toast-amount {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-weight: 800;
+  flex-shrink: 0;
+}
+.ds-toast--gold     { border-color: rgba(255, 210, 74, 0.45); }
+.ds-toast--gold     .ds-toast-amount { color: var(--brand-gold-500); }
+.ds-toast--positive { border-color: rgba(46, 224, 106, 0.45); }
+.ds-toast--positive .ds-toast-amount { color: var(--brand-green-500); }
+.ds-toast--danger   { border-color: rgba(255, 77, 94, 0.45); }
+.ds-toast--danger   .ds-toast-amount { color: var(--brand-red-500); }
+
+/* =========================================================================
+   PRIMITIVE: Ticker (live social proof strip)
+   ========================================================================= */
+.ds-ticker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line);
+  background: var(--surface-sunken);
+  padding: 8px 14px;
+  font-size: 12px;
+}
+.ds-ticker-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--brand-green-500);
+}
+.ds-ticker-viewport { flex: 1; min-width: 0; overflow: hidden; height: 18px; position: relative; }
+.ds-ticker-item {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateY(100%);
+  transition: opacity var(--dur-mid) var(--ease), transform var(--dur-mid) var(--ease);
+}
+.ds-ticker-item.is-active { opacity: 1; transform: none; }
+.ds-ticker-item.is-out { opacity: 0; transform: translateY(-100%); }
+.ds-ticker-name { font-weight: 700; color: var(--text-primary); }
+.ds-ticker-game { color: var(--text-secondary); }
+.ds-ticker-amt  { margin-left: auto; font-family: var(--font-mono); font-weight: 800; color: var(--brand-gold-500); }
+
+/* =========================================================================
+   PRIMITIVE: Avatar
+   ========================================================================= */
+.ds-avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: var(--surface-overlay);
+  border: 1.5px solid var(--line-strong);
+  width: 32px;
+  height: 32px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+}
+/* The initial sits underneath; a loaded photo covers it, and if the image
+   fails there is a readable letter instead of an empty disc. */
+.ds-avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.ds-avatar--sm { font-size: 11px; }
+.ds-avatar--lg { font-size: 18px; }
+.ds-avatar--sm { width: 26px; height: 26px; }
+.ds-avatar--lg { width: 46px; height: 46px; }
+.ds-avatar-pip {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--brand-green-500);
+  border: 2px solid var(--surface-raised);
+}
+
+/* =========================================================================
+   PRIMITIVE: Stat tile
+   ========================================================================= */
+.ds-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  border: 1px solid var(--line);
+}
+.ds-stat-label {
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.11em;
+  color: var(--text-faint);
+}
+.ds-stat-value {
+  font-family: var(--font-mono);
+  font-size: 17px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+.ds-stat-value--up   { color: var(--brand-green-500); }
+.ds-stat-value--down { color: var(--brand-red-500); }
+.ds-stat-value--gold { color: var(--brand-gold-500); }
+
+/* =========================================================================
+   Backdrop field — shared by every page
+   ========================================================================= */
+.ds-backdrop, .casino-bg, .bliss {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 70% 55% at 50% -8%, rgba(168, 85, 247, 0.20), transparent 60%),
+    radial-gradient(ellipse 60% 50% at 12% 26%, rgba(99, 102, 241, 0.14), transparent 55%),
+    radial-gradient(ellipse 60% 50% at 88% 30%, rgba(244, 114, 208, 0.10), transparent 55%),
+    radial-gradient(ellipse 90% 60% at 50% 110%, rgba(255, 210, 74, 0.08), transparent 60%),
+    var(--surface-base);
+  animation: ds-drift 22s var(--ease) infinite alternate;
+}
+@keyframes ds-drift {
+  0%   { background-position: 0% 0%, 100% 0%, 0% 0%, 50% 100%; }
+  100% { background-position: 6% 12%, 92% 14%, 8% 10%, 46% 92%; }
+}
+.ds-backdrop::before, .casino-bg::before, .bliss::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    repeating-linear-gradient(0deg,  transparent 0 79px, rgba(255, 255, 255, 0.018) 79px 80px),
+    repeating-linear-gradient(90deg, transparent 0 79px, rgba(255, 255, 255, 0.018) 79px 80px);
+  pointer-events: none;
+}
+.bliss .sun, .bliss .cloud, .scanlines { display: none; }
+
+/* =========================================================================
+   Utilities
+   ========================================================================= */
+.ds-row      { display: flex; align-items: center; gap: 10px; }
+.ds-row--between { justify-content: space-between; }
+.ds-col      { display: flex; flex-direction: column; gap: 10px; }
+.ds-grow     { flex: 1; min-width: 0; }
+.ds-truncate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ds-mono     { font-family: var(--font-mono); }
+.ds-muted    { color: var(--text-secondary); }
+.ds-faint    { color: var(--text-faint); }
+.ds-section-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+.ds-sr-only {
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

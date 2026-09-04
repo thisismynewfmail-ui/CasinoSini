@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Genie's Gold - Neon Casino</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/design-system.css') }}">
 <script src="{{ url_for('static', filename='js/engine.js') }}"></script>
 <style>
 .geniesgold-bg {
@@ -288,61 +289,21 @@
 }
 
 /* =========================================================================
-   REDESIGN OVERRIDES — a framed neon "cabinet" wraps the reels (jackpot
-   marquee on top, loyalty meter below), so the eye lands reels-first, then
-   the prize ceiling, then the Genie's Gold loyalty progress that rewards
-   continued play. Later rules win the cascade, so the original sizing logic
-   the canvas depends on is untouched.
+   GENIE'S GOLD specifics. The cabinet frame, loyalty rail, and bet dock all
+   come from the shared game shell in engine.js — only what is unique to this
+   machine lives here.
    ========================================================================= */
 .gg-page { max-width: 560px; }
+.cabinet { --cab-hue: var(--game-geniesgold); }
 
-/* The cabinet shell */
-.cabinet {
-  width: 100%;
-  border-radius: 22px;
-  padding: 14px 14px 16px;
-  margin-bottom: 14px;
-  background:
-    linear-gradient(180deg, rgba(217,70,239,0.10), rgba(13,17,23,0.6) 38%),
-    var(--bg-card);
-  border: 1px solid rgba(217,70,239,0.30);
-  box-shadow:
-    0 0 0 1px rgba(255,210,74,0.10) inset,
-    0 24px 60px rgba(0,0,0,0.55),
-    0 0 50px rgba(217,70,239,0.18);
-  position: relative;
-}
-/* corner bolts for the cabinet, cyberpunk-cabinet flavour */
-.cabinet::before, .cabinet::after {
-  content: ''; position: absolute; width: 7px; height: 7px; border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, #fff, rgba(217,70,239,0.6) 60%, transparent);
-  top: 10px;
-}
-.cabinet::before { left: 10px; }
-.cabinet::after { right: 10px; }
-
-/* Marquee title */
-.cabinet-marquee {
-  display: flex; align-items: center; gap: 12px;
-  justify-content: center; padding: 4px 0 12px;
-}
-.cabinet-marquee .marquee-side {
-  flex: 1; height: 1px; max-width: 90px;
-  background: linear-gradient(90deg, transparent, rgba(255,210,74,0.6), transparent);
-}
-.cabinet-marquee .marquee-title {
-  font-size: 22px; font-weight: 900; letter-spacing: 0.04em; white-space: nowrap;
-  background: linear-gradient(135deg, #ffe27a, var(--accent-gold) 45%, #d946ef);
-  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
-  filter: drop-shadow(0 0 18px rgba(217,70,239,0.5));
-}
-
-/* Jackpot marquee — taller glowing meters */
+/* Jackpot marquee — four live pools, grand first. */
 .gg-page .jackpot-bar { max-width: none; margin: 0 0 12px; gap: 8px; }
 .gg-page .jackpot-item {
-  padding: 9px 4px 8px; border-radius: 12px; border-width: 1px;
+  padding: 9px 4px 8px;
+  border-radius: 12px;
+  border-width: 1px;
   background: rgba(0,0,0,0.35);
-  transition: transform 0.2s var(--ease), box-shadow 0.2s var(--ease);
+  transition: transform var(--dur-mid) var(--ease), box-shadow var(--dur-mid) var(--ease);
 }
 .gg-page .jackpot-item::before { opacity: 0.18; }
 .gg-page .jackpot-item:hover { transform: translateY(-2px); }
@@ -350,112 +311,50 @@
 .gg-page .jackpot-label { font-size: 9px; margin-bottom: 3px; }
 .gg-page .jackpot-value { font-size: 15px; letter-spacing: -0.01em; }
 
-/* Reel frame inside the cabinet */
+/* Reels sit inside the shared cabinet screen. */
 .reel-frame {
-  border-radius: 14px;
+  border-radius: var(--radius-md);
   padding: 6px;
-  background: linear-gradient(160deg, rgba(217,70,239,0.25), rgba(99,102,241,0.12) 50%, rgba(255,210,74,0.12));
+  background: linear-gradient(160deg,
+    color-mix(in srgb, var(--cab-hue) 26%, transparent),
+    rgba(99,102,241,0.10) 55%,
+    rgba(255,210,74,0.10));
 }
 .gg-page .reel-wrap {
-  max-width: none; width: 100%; margin: 0;
-  border: 1.5px solid rgba(217,70,239,0.35);
-  box-shadow: inset 0 0 50px rgba(0,0,0,0.55), 0 0 24px rgba(217,70,239,0.12);
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  border: 1.5px solid color-mix(in srgb, var(--cab-hue) 34%, transparent);
+  box-shadow: inset 0 0 50px rgba(0,0,0,0.58);
 }
 
-/* Genie's Gold loyalty meter (tiered rewards, immediate feedback) */
-.loyalty {
-  margin-top: 14px;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: rgba(0,0,0,0.30);
-  border: 1px solid rgba(255,210,74,0.22);
-}
-.loyalty-head {
-  display: flex; align-items: center; justify-content: space-between; margin-bottom: 9px;
-}
-.loyalty-name {
-  font-size: 12px; font-weight: 800; color: var(--accent-gold);
-  text-transform: uppercase; letter-spacing: 0.08em;
-}
-.loyalty-tier {
-  font-family: var(--font-mono); font-size: 11px; font-weight: 700;
-  color: #ecaffb; padding: 2px 9px; border-radius: var(--radius-pill);
-  background: rgba(217,70,239,0.16); border: 1px solid rgba(217,70,239,0.35);
-}
-.loyalty-bar {
-  height: 12px; border-radius: var(--radius-pill);
-  background: rgba(255,255,255,0.06); overflow: hidden; position: relative;
-  border: 1px solid rgba(255,255,255,0.06);
-}
-.loyalty-fill {
-  height: 100%; width: 0%;
-  border-radius: var(--radius-pill);
-  background: linear-gradient(90deg, var(--accent-amber), var(--accent-gold) 60%, #fff7d6);
-  box-shadow: 0 0 14px rgba(255,210,74,0.6);
-  transition: width 0.6s var(--ease);
-  position: relative;
-}
-.loyalty-fill::after {
-  content: ''; position: absolute; inset: 0; border-radius: inherit;
-  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.45), transparent);
-  transform: translateX(-100%); animation: loyaltyShine 2.4s ease-in-out infinite;
-}
-@keyframes loyaltyShine { 0% { transform: translateX(-100%);} 60%,100% { transform: translateX(220%);} }
-.loyalty-foot {
-  display: flex; align-items: center; justify-content: space-between;
-  margin-top: 8px; gap: 10px; min-height: 24px;
-}
-.loyalty-foot #loyaltyLabel { font-size: 11px; color: var(--text-secondary); }
-.loyalty-claim {
-  padding: 6px 16px; min-height: 32px;
-  font-family: var(--font-main); font-size: 12px; font-weight: 800; color: #052e16;
-  border: none; border-radius: var(--radius-pill); cursor: pointer;
-  background: linear-gradient(135deg, #4ef08a, var(--accent-green) 55%, #15a34a);
-  box-shadow: 0 4px 16px rgba(46,224,106,0.45);
-  transition: transform 0.12s var(--ease), filter 0.2s var(--ease);
-  animation: ctaPulseGreen 1.8s ease-in-out infinite;
-}
-.loyalty-claim:hover { transform: translateY(-1px); filter: brightness(1.06); }
-.loyalty-claim:active { transform: scale(0.97); }
-@keyframes ctaPulseGreen {
-  0%,100% { box-shadow: 0 4px 16px rgba(46,224,106,0.45); }
-  50% { box-shadow: 0 4px 26px rgba(46,224,106,0.8); }
-}
-
-/* Spin button: make the primary action unmistakably dominant */
+/* The spin button is the single most important control on the page. */
 .gg-page .spin-btn {
-  width: 72px; height: 72px; font-size: 26px;
-  background: radial-gradient(circle at 50% 35%, rgba(255,231,122,0.35), rgba(217,70,239,0.20) 70%);
+  width: 66px;
+  height: 66px;
+  font-size: 24px;
   color: #fff;
+  background: radial-gradient(circle at 50% 35%, rgba(255,231,122,0.38), rgba(217,70,239,0.22) 70%);
 }
-.gg-page .controls-row { max-width: none; }
+.gg-page .controls-row { max-width: none; margin: 0; }
+.gg-page .turbo-btn, .gg-page .power-btn, .gg-page .auto-btn { min-height: 38px; }
 
-/* Function-based control colours: utility toggles stay neutral until armed */
-.gg-page .turbo-btn, .gg-page .power-btn, .gg-page .auto-btn { min-height: 40px; }
+/* The auto-spin panel floats above the dock rather than pushing it down. */
+.gg-page .auto-panel { width: 100%; max-width: none; margin-top: 12px; }
 </style>
 </head>
 <body>
-<div class="geniesgold-bg"></div>
-<a href="/lobby" class="back-btn">&#8592;</a>
-<div class="top-bar">
-  <div class="balance-wrap">
-    <span class="balance-label">Bankroll</span>
-    <span class="balance-value" data-value="{{ tokens }}">${{ tokens }}</span>
-  </div>
-  <div class="stats-wrap">
-    <span class="stat">&nbsp;<span class="stat-streak">{{ stats.streak }}</span></span>
-    <span class="stat">W<span class="stat-wins">{{ stats.wins }}</span></span>
-    <span class="stat">L<span class="stat-losses">{{ stats.losses }}</span></span>
-  </div>
-</div>
+<div class="geniesgold-bg" aria-hidden="true"></div>
+<a href="/lobby" class="back-btn" title="Back to lobby">&#8592;</a>
+{% include 'partials/hud.html' %}
 
 <div class="page active gg-page">
 
   <div class="cabinet">
     <div class="cabinet-marquee">
-      <span class="marquee-side"></span>
-      <span class="marquee-title">&#129668; GENIE'S GOLD</span>
-      <span class="marquee-side"></span>
+      <span class="rule"></span>
+      <span class="cabinet-title">&#129502; GENIE'S GOLD</span>
+      <span class="rule"></span>
     </div>
 
     <div class="jackpot-bar" id="jackpotBar">
@@ -485,45 +384,12 @@
           <p id="freeSpinsInfo">8 Free Spins - All wins 2x!</p>
           <div class="dismiss-hint">tap to dismiss</div>
         </div>
-        <div class="dismissible-banner genie-blessing" id="genieBlessing">&#129668; Genie's Blessing!</div>
+        <div class="dismissible-banner genie-blessing" id="genieBlessing">&#129502; Genie's Blessing!</div>
         <div class="dismissible-banner mini-win-display" id="miniWinDisplay"></div>
       </div>
     </div>
 
-    <!-- Genie's Gold loyalty: real wager-earned tiers, instant claim feedback -->
-    <div class="loyalty" id="loyalty">
-      <div class="loyalty-head">
-        <span class="loyalty-name">&#129668; Genie's Gold Loyalty</span>
-        <span class="loyalty-tier" id="loyaltyTier">Tier 0</span>
-      </div>
-      <div class="loyalty-bar"><div class="loyalty-fill" id="loyaltyFill"></div></div>
-      <div class="loyalty-foot">
-        <span id="loyaltyLabel">Every spin fills the meter &mdash; cash in at the top.</span>
-        <button class="loyalty-claim" id="loyaltyClaim" style="display:none">Claim</button>
-      </div>
-    </div>
-  </div>
-
-  <div class="bet-area">
-    <div class="bet-row">
-      <div class="bet-input">
-        <span style="color:var(--text-secondary)">$</span>
-        <input type="number" id="betInput" value="10" min="5" step="5">
-      </div>
-      <button class="bet-quick" data-amount="10">10</button>
-      <button class="bet-quick" data-amount="25">25</button>
-      <button class="bet-quick" data-amount="50">50</button>
-      <button class="bet-quick" data-amount="100">100</button>
-    </div>
-  </div>
-
-  <div class="controls-row">
-    <button class="turbo-btn" id="turboBtn">&#9889; Turbo</button>
-    <button class="power-btn" id="powerBtn">&#9889; Power Bet</button>
-    <div class="spin-btn-wrap">
-      <button class="spin-btn" id="spinBtn">&#9654;</button>
-    </div>
-    <button class="auto-btn" id="autoBtn">&#8634; Auto</button>
+    {% include 'partials/loyalty.html' %}
   </div>
 
   <!-- Auto-spin settings panel -->
@@ -558,20 +424,38 @@
     <div class="auto-counter" id="autoCounter"></div>
   </div>
 
-  <div class="result-line" id="resultLine"></div>
+  <div class="result-line" id="resultLine">20 paylines. Three scatters trigger free spins.</div>
 </div>
 
-<div id="game-over-overlay">
-  <h2>BANKRUPT</h2>
-  <p>Your chips have run out. Start a new session?</p>
-  <button class="btn btn-gold btn-lg" onclick="(function(){CasinoEngine.API.resetTokens().then(function(r){if(r.ok){CasinoEngine.GameState.setFromData(r);document.getElementById('game-over-overlay').classList.remove('active')}})})()">Play Again</button>
+<div class="bet-dock">
+  <div class="bet-dock-inner">
+    <div class="bet-input">
+      <span class="ds-faint">$</span>
+      <input type="number" id="betInput" value="10" min="5" step="5" aria-label="Bet amount">
+    </div>
+    <button class="bet-quick" data-amount="10">10</button>
+    <button class="bet-quick" data-amount="25">25</button>
+    <button class="bet-quick" data-amount="100">100</button>
+    <button class="bet-quick" data-amount="max">Max</button>
+    <div class="controls-row">
+      <button class="turbo-btn" id="turboBtn" title="Skip the reel animation">&#9889; Turbo</button>
+      <button class="power-btn" id="powerBtn" title="1.5x stake, better jackpot odds">&#9889; Power</button>
+      <div class="spin-btn-wrap">
+        <button class="spin-btn" id="spinBtn" title="Spin">&#9654;</button>
+      </div>
+      <button class="auto-btn" id="autoBtn" title="Auto-spin settings">&#8634; Auto</button>
+    </div>
+  </div>
 </div>
+
+{% include 'partials/gameover.html' %}
 
 <script>
 window.__APP__ = {
   user: {{ user | tojson }},
   tokens: {{ tokens }},
   stats: {{ stats | tojson }},
+  level: {{ level | tojson }},
   game: "geniesgold",
   min_bet: {{ min_bet }}
 };
@@ -1485,70 +1369,15 @@ window.__APP__ = {
   window.addEventListener('resize', resize);
   fetchJackpots();
   setInterval(fetchJackpots, 30000);
+
+  // Shared modules: HUD (rank + session) and the wager-earned loyalty rail.
+  // window.__refreshLoyalty is called from scheduleNext() after each settle.
+  CasinoEngine.Hud.start();
+  CasinoEngine.Loyalty.mount();
+  window.__refreshLoyalty = function() { CasinoEngine.Loyalty.refresh(); };
+
   GS.setFromData(window.__APP__);
-})();
-</script>
-
-<script>
-/* Genie's Gold Loyalty — a real, wager-earned progress meter. The bar tracks
-   lifetime wagering against server-defined tiers; crossing a tier readies a
-   genuine token reward the player claims for instant feedback. No fabricated
-   numbers: everything comes from /api/loyalty. */
-(function() {
-  'use strict';
-  const fill = document.getElementById('loyaltyFill');
-  const tierEl = document.getElementById('loyaltyTier');
-  const labelEl = document.getElementById('loyaltyLabel');
-  const claimBtn = document.getElementById('loyaltyClaim');
-  if (!fill) return;
-  let busy = false;
-
-  function render(L) {
-    tierEl.textContent = 'Tier ' + (L.claimed_tier || 0);
-    if (L.pending_tiers > 0) {
-      fill.style.width = '100%';
-      claimBtn.style.display = 'inline-block';
-      claimBtn.textContent = 'Claim +$' + (L.pending_reward).toLocaleString();
-      labelEl.innerHTML = '<b style="color:var(--accent-gold)">Reward ready!</b> ' +
-        L.pending_tiers + ' tier' + (L.pending_tiers > 1 ? 's' : '') + ' earned.';
-    } else {
-      const pct = Math.max(2, Math.round((L.progress || 0) * 100));
-      fill.style.width = pct + '%';
-      claimBtn.style.display = 'none';
-      labelEl.textContent = '$' + (L.to_next).toLocaleString() + ' wagered to next reward (+$' +
-        (L.reward).toLocaleString() + ')';
-    }
-  }
-
-  function refresh() {
-    fetch('/api/loyalty', { credentials: 'same-origin' })
-      .then(function(r){ return r.json(); })
-      .then(function(d){ if (d.ok) render(d.loyalty); })
-      .catch(function(){});
-  }
-  window.__refreshLoyalty = refresh;
-
-  claimBtn.addEventListener('click', function() {
-    if (busy) return;
-    busy = true;
-    claimBtn.disabled = true;
-    fetch('/api/loyalty/claim', { method: 'POST', credentials: 'same-origin' })
-      .then(function(r){ return r.json(); })
-      .then(function(d){
-        busy = false; claimBtn.disabled = false;
-        if (d.ok) {
-          CasinoEngine.GameState.setBalance(d.tokens);
-          if (CasinoEngine.sound && CasinoEngine.sound.win) CasinoEngine.sound.win();
-          if (CasinoEngine.ParticleSystem) new CasinoEngine.ParticleSystem().burst(36, ['#ffd700','#2ee06a','#ffe27a']);
-          render(d.loyalty);
-        } else if (d.loyalty) {
-          render(d.loyalty);
-        }
-      })
-      .catch(function(){ busy = false; claimBtn.disabled = false; });
-  });
-
-  refresh();
+  GS.checkGameOver();
 })();
 </script>
 </body>

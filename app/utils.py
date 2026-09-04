@@ -86,6 +86,8 @@ def default_user_record(username: str, name: str, email: str, password: str,
         "last_bonus": "",
         "bonus_streak": 0,
         "loyalty_claimed_tier": 0,
+        "stats_by_game": {},
+        "quests": {},
         "created": int(time.time()),
         "last_login": int(time.time()),
     }
@@ -271,6 +273,35 @@ def update_stats_loss(username: str, wagered: int) -> Dict[str, Any]:
     stats["games_played"] = (stats.get("games_played", 0) or 0) + 1
     save_user(rec)
     return stats
+
+
+def update_game_stats(username: str, game: str, won: bool,
+                      wagered: int, payout: int) -> Dict[str, Any]:
+    """Per-game breakdown, so the lobby can show where a player actually plays."""
+    rec = load_user(username)
+    if not rec or not game:
+        return {}
+    by_game = rec.setdefault("stats_by_game", {})
+    g = by_game.setdefault(game, {"wins": 0, "losses": 0, "wagered": 0,
+                                  "won": 0, "plays": 0, "best": 0})
+    g["plays"] = (g.get("plays", 0) or 0) + 1
+    g["wagered"] = (g.get("wagered", 0) or 0) + wagered
+    if won:
+        g["wins"] = (g.get("wins", 0) or 0) + 1
+        g["won"] = (g.get("won", 0) or 0) + payout
+        if payout > (g.get("best", 0) or 0):
+            g["best"] = payout
+    else:
+        g["losses"] = (g.get("losses", 0) or 0) + 1
+    save_user(rec)
+    return g
+
+
+def get_game_stats(username: str) -> Dict[str, Any]:
+    rec = load_user(username)
+    if not rec:
+        return {}
+    return rec.get("stats_by_game", {}) or {}
 
 
 def get_stats(username: str) -> Dict[str, Any]:
