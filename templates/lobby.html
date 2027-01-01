@@ -3,6 +3,7 @@
 {% block kind %}lobby{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="/static/css/shell.css">
+<link rel="stylesheet" href="/static/css/jobs.css">
 <link rel="stylesheet" href="/static/css/lobby.css">
 {% endblock %}
 {% block body %}
@@ -11,6 +12,7 @@
 <main>
 <section class="strip" id="strip" aria-label="The Strip">
   <button class="gift" id="gift" hidden>{{ ui.icon('gift') }}<span>On the house tonight</span><b class="chips">{{ ui.icon('chip') }}<i></i></b></button>
+  <p class="sr" aria-live="polite" id="v-say"></p>
   <article class="venue" id="venue">
     <p class="kind" id="v-kind"></p>
     <h1 id="v-name"></h1>
@@ -27,7 +29,7 @@
 <section class="floor" id="rewards" aria-labelledby="h-rewards">
   <header><h2 id="h-rewards">Rewards</h2><p>Free chips every night. A longer run pays more.</p></header>
   <div class="two">
-    <div class="plate house" id="bonus"></div>
+    <div class="plate bonus" id="bonus"></div>
     <div class="plate lampbox" id="lampbox"></div>
   </div>
 </section>

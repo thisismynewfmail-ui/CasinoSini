@@ -90,6 +90,13 @@ class Accounts(Casino):
         self.assertEqual(out.get("/login").status_code, 200)
         self.assertEqual(out.get("/lobby").status_code, 302)
 
+    def test_lost_visitors_get_a_page_and_scripts_get_json(self):
+        r = self.web.get("/nowhere")
+        self.assertEqual(r.status_code, 404)
+        self.assertIn("Wrong turn", r.get_data(as_text=True))
+        r = self.web.get("/api/nowhere")
+        self.assertEqual((r.status_code, r.get_json()["ok"]), (404, False))
+
     def test_bad_usernames_stay_in_their_folder(self):
         r = self.call(self.app.test_client(), "/api/signup", username="..", username2="..", name="x",
                       email="dots@example.com", password="p", password2="p", zip_code="12345")
@@ -313,6 +320,15 @@ class Rewards(Casino):
         self.assertFalse(self.post("/api/quests/claim", id="match")["ok"])
         self.assertEqual(self.chips(), before + paid * 2)
 
+    def test_jobs_come_with_every_round(self):
+        with mock.patch.object(wheel, "spin", return_value={"segment": 0, "rest": 0.5, "pay": 5}):
+            state = self.post("/api/play/wheel", bet=10, wheel="classic")["state"]
+        jobs = state["jobs"]
+        self.assertEqual(len(jobs["quests"]), 3)
+        self.assertEqual(jobs["match"]["total"], sum(q["reward"] for q in jobs["quests"]))
+        for quest in jobs["quests"]:
+            self.assertTrue(quest["game"] is None or quest["game"] in GAMES)
+
     def test_refill_keeps_rank_and_record(self):
         self.assertFalse(self.post("/api/reset_tokens")["ok"])
         stats = {**store.EMPTY_STATS, "wins": 9, "games_played": 80, "total_wagered": 3000}
@@ -344,15 +360,17 @@ class Admin(Casino):
         self.give(role="admin")
         cfg = self.get("/api/admin/config")["config"]
         cfg["server"]["port"] = 6001
-        cfg["casino"]["min_bet"] = 7
+        cfg["casino"]["min_bet"], cfg["casino"]["daily_bonus"] = 7, 300
         saved = self.post("/api/admin/config", config=cfg)["config"]
         self.assertEqual((saved["server"]["port"], saved["casino"]["min_bet"]), (6001, 7))
+        self.assertEqual(self.get("/api/daily_bonus")["bonus"]["track"][:2], [300, 325])
+        self.assertFalse(self.post("/api/admin/config", config={"casino": {"daily_bonus": "lots"}})["ok"])
         self.assertEqual(saved["casino"]["geniesgold"], cfg["casino"]["geniesgold"])
         self.assertFalse(self.post("/api/admin/config", config={"server": {"port": 80}})["ok"])
         g = self.post("/api/admin/geniesgold_config", jackpot_feed_pct=0, jackpots={"mini": {"seed": 60}})
         self.assertEqual((g["config"]["jackpot_feed_pct"], g["config"]["jackpots"]["mini"]["seed"]), (0, 60))
         self.assertEqual(g["config"]["jackpots"]["mini"]["base_odds"], 200)
-        cfg["casino"]["min_bet"] = 5
+        cfg["casino"]["min_bet"], cfg["casino"]["daily_bonus"] = 5, 250
         self.post("/api/admin/config", config=cfg)
         self.post("/api/admin/geniesgold_config", jackpot_feed_pct=1.5, jackpots={"mini": {"seed": 25}})
 

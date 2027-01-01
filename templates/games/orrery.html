@@ -1,0 +1,17 @@
+{% extends "games/_game.html" %}
+{% block backdrop %}<canvas id="sky" class="backdrop" data-shake role="img" aria-label="Three rings of planets around a sun"></canvas>{% endblock %}
+{% block stage %}
+<div class="triple orrery">
+  <section class="panel" aria-label="Sky">
+    <h2>Sky</h2>
+    <div class="seg tall" id="skies">{% for key, label in [('near','Near'),('far','Far')] %}<button data-v="{{ key }}">{{ label }}<small></small></button>{% endfor %}</div>
+    <p id="sky-note"></p>
+  </section>
+  <div class="space" id="space"></div>
+  <section class="aligned" aria-label="Three in line">
+    <h2>Three in line</h2>
+    <ul id="aligned"></ul>
+  </section>
+  <ol class="reading" id="reading" aria-label="The reading"><li></li><li></li><li></li><li class="sum"></li></ol>
+</div>
+{% endblock %}

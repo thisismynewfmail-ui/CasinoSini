@@ -1,1 +1,5 @@
-/* Uses the shared three-part stage in games.css. */
+/* The stage is the shared three-part one in games.css. On a phone the results run down the right, beside the narrow top of the board. */
+@media (max-width: 900px) {
+  .g-plinko .tape { grid-auto-flow: row; justify-self: end; justify-content: end; margin-top: 66px; max-height: 20vh; gap: 4px; } .g-plinko .tape li { min-width: 44px; }
+}
+.g-plinko .seg button:disabled { opacity: 0.8; }

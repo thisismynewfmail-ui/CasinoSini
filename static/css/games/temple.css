@@ -1,0 +1,21 @@
+/* ---- Temple Climb ---- */
+.climbing { position: relative; }
+#doors { position: absolute; inset: 0; pointer-events: none; }
+#doors button { position: absolute; left: 0; top: 0; pointer-events: auto; border-radius: 12px; opacity: 0; transition: opacity 0.15s; }
+#doors button:focus-visible { opacity: 1; outline: 3px solid var(--accent-hi); outline-offset: 5px; }
+#doors[data-off] button { pointer-events: none; }
+
+.ahead { align-self: center; display: grid; gap: 12px; }
+.ahead > div { padding: 16px 18px 14px; border-radius: 20px; background: rgba(8, 18, 12, 0.74); border: 1px solid #c9f25a2e; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); text-align: center; }
+.ahead span { display: block; font-size: 15px; color: var(--muted); font-weight: 600; } .ahead b { display: block; font: 400 42px/1.05 var(--num); padding-top: 4px; } .ahead .bar { margin-top: 8px; }
+.ahead .top b { color: var(--accent2); }
+.climbing .panel { background: rgba(8, 18, 12, 0.74); border-color: #c9f25a2e; } .climbing .panel { transition: transform 0.55s var(--out), opacity 0.35s; } .climbing.live .panel { transform: translateX(-118%); opacity: 0; pointer-events: none; }
+#go[aria-disabled="true"] { animation: none; }
+
+@media (max-width: 1180px) and (min-width: 901px) { .climbing .panel { padding: 14px 12px; } .climbing .seg.tall button { padding: 0 10px; gap: 8px; font-size: 14.5px; } .climbing .seg.tall small { font-size: 17px; } }
+@media (max-width: 900px) {
+  .climbing .panel .seg.tall button { flex-direction: column; gap: 1px; min-height: 48px; font-size: 14px; } .climbing .panel .seg.tall small { font-size: 15px; padding-top: 1px; }
+  .climbing .ahead { grid-area: 2 / 1; align-self: start; z-index: 2; grid-auto-flow: column; justify-content: center; gap: 6px; pointer-events: none; }
+  .ahead > div { display: flex; align-items: center; gap: 8px; padding: 5px 12px 4px; border-radius: 99px; } .ahead span { font-size: 13.5px; white-space: nowrap; } .ahead b { font-size: 20px; padding-top: 3px; } .ahead .bar { display: none; }
+  .climbing.live .panel { display: none; } .climbing.live { grid-template-rows: minmax(0, 1fr); } .climbing.live .ahead, .climbing.live .space { grid-area: 1 / 1; }
+}

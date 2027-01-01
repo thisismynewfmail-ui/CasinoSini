@@ -1,0 +1,14 @@
+{% extends "games/_game.html" %}
+{% block backdrop %}<canvas id="temple" class="backdrop" data-shake role="img" aria-label="A stepped temple with a row of doors on every floor"></canvas>{% endblock %}
+{% block stage %}
+<div class="triple climbing" id="climbing">
+  <section class="panel" aria-label="Difficulty">
+    <h2>Difficulty</h2>
+    <div class="seg tall" id="levels">{% for key, label in [('easy','Easy'),('medium','Medium'),('hard','Hard'),('expert','Expert'),('master','Master')] %}<button data-v="{{ key }}">{{ label }}<small></small></button>{% endfor %}</div>
+    <p id="level-note"></p>
+  </section>
+  <div class="space" id="space"></div>
+  <section class="ahead" id="ahead" aria-label="The next floor"></section>
+  <div id="doors" role="group" aria-label="Doors on this floor"></div>
+</div>
+{% endblock %}

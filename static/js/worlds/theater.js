@@ -1,4 +1,4 @@
-// A velvet stage with footlights.
+// A velvet stage with footlights. P.y is 1 in the game, which brings its own wheel; at 0 one stands on the stage.
 export default {
   music: { bpm: 120, root: 41, chords: [[0, 7, 12, 16, 21], [-3, 4, 9, 12, 16], [2, 9, 14, 17, 21], [-5, 7, 11, 14, 17]], pluck: '0..2..4..2..3.1.', bass: '0...2...0...1...', drums: 'swing', voice: 'triangle' },
   glsl: `
@@ -28,6 +28,21 @@ vec3 world(vec2 p){
     c=mix(c,wood,.96);c+=vec3(1.,.66,.25)*exp(-d*150.)*.55;
     for(int i=0;i<15;i++){float k=float(i)-7.;vec2 v=p-vec2(k*.145,fl-.012);
       c+=vec3(1.,.80,.46)*(smoothstep(.0085,.005,length(v))*.95+.00028/(dot(v,v)+.0006))*(.65+.35*E);}}
+  if(P.y<.5){vec2 q=p-vec2(0.,.005);float l=length(q),r=.285;
+    float st=max(abs(q.x)-.035-.22*(-q.y-.0),q.y);if(st<0.&&q.y>-.40)c=mix(vec3(.16,.03,.07),vec3(1.,.72,.30),smoothstep(-.014,-.006,st))*.9;
+    c+=vec3(1.,.60,.26)*exp(-max(l-r,0.)*9.)*.34*step(r,l);
+    if(l<r*1.14){float a=(atan(q.y,q.x)+T*.32)/6.28318*20.,id=floor(a),f=fract(a),m=mod(id,10.);
+      vec3 w=mod(id,2.)<.5?vec3(.15,.08,.26):m<2.?vec3(1.,.74,.20):m<4.?vec3(.25,.48,1.):m<6.?vec3(1.,.25,.56):m<8.?vec3(.20,.86,.52):vec3(.62,.34,1.);
+      w*=mix(.22,1.,smoothstep(.08,.24,l))*(.72+.5*smoothstep(-.3,.35,q.y-q.x*.5));
+      w=mix(vec3(1.,.80,.40),w,smoothstep(.0012,.0030,min(f,1.-f)*l*.314));
+      vec3 au=mix(vec3(.42,.20,.03),vec3(1.,.88,.52),.5+.5*sin(atan(q.y,q.x)*2.+.6));
+      w=mix(w,au,smoothstep(r*.975,r*.985,l));w=mix(w,vec3(.27,.02,.08),smoothstep(r*1.01,r*1.02,l));
+      float b=atan(q.y,q.x)/6.28318*36.,bi=floor(b);vec2 bp=vec2((fract(b)-.5)*l*.1745,l-r*1.062);float run=.45+.55*step(.5,fract(bi*.5+floor(T*1.6)*.5));
+      w+=vec3(1.,.80,.46)*(smoothstep(.0072,.004,length(bp))+.5*exp(-dot(bp,bp)*9000.))*run;
+      w=mix(w,au,smoothstep(r*1.10,r*1.11,l));
+      w=mix(w,au,smoothstep(.052,.050,l));w=mix(w,mix(vec3(1.,.55,.65),vec3(.55,.02,.14),smoothstep(0.,.04,length(q-vec2(-.010,.012)))),smoothstep(.038,.036,l));
+      c=mix(c,w,smoothstep(r*1.14,r*1.13,l));}
+    vec2 n=q-vec2(0.,r*1.16);float fl2=max(abs(n.x)-.024*clamp((n.y+.075)/.085,0.,1.),abs(n.y+.030)-.045);c=mix(c,mix(vec3(1.,.30,.42),vec3(.62,.02,.12),smoothstep(-.018,.018,n.x)),smoothstep(.0015,-.0015,fl2));}
   float a2=fract(p.x*1.55+.5)-.5,sc=.455-.105*cos(a2*3.14159);
   if(p.y>sc){float d=p.y-sc;float fo=cos(atan(a2*.95,.62-p.y)*26.+d*10.)*.5+.5;fo=mix(fo,cos(d*88.*(.6+abs(a2)))*.5+.5,.45);
     c=mix(vec3(.20,.008,.035),vec3(.86,.06,.11),fo)*(.30+.70*fo)*(.62+.45*E+.35*smoothstep(.0,.16,d));

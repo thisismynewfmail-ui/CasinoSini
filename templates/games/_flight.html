@@ -1,0 +1,15 @@
+{# The stage shared by games where a multiplier climbs until it ends. Its script is core/flight.js. #}
+{% extends "games/_game.html" %}
+{% block head %}<link rel="stylesheet" href="/static/css/games/flight.css">{{ super() }}{% endblock %}
+{% block backdrop %}<canvas id="sky" class="backdrop" data-shake role="img" aria-label="{% block picture %}{{ game.name }}{% endblock %}"></canvas>{% endblock %}
+{% block stage %}
+<div class="flight">
+  <ol class="points" id="points" aria-label="Where the last ones ended"></ol>
+  <div class="mult" id="mult" aria-live="off"><b id="mult-n">1.00×</b><span id="zone"></span><div class="safe" id="safe" role="status" hidden></div></div>
+  {% block extra %}{% endblock %}
+  <div class="auto-box" id="auto-box">
+    <label><span>Auto cash-out</span><span class="bet"><button id="auto-down" aria-label="Lower target"></button><input id="auto" inputmode="decimal" autocomplete="off" placeholder="Off" aria-label="Cash out automatically at this multiplier"><button id="auto-up" aria-label="Raise target"></button></span></label>
+    <p id="auto-odds"></p>
+  </div>
+</div>
+{% endblock %}

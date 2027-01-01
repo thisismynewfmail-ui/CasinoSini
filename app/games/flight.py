@@ -47,27 +47,37 @@ class Flight:
 
     def reach(self, target: float, ramps: List[List[float]] = ()) -> Tuple[float, float, float]:
         """When a climb gets to ``target``: (seconds, multiplier just before, multiplier there)."""
+        return self._reach(target, ramps)[:3]
+
+    def _reach(self, target: float, ramps: List[List[float]]) -> Tuple[float, float, float, Optional[int]]:
         boosts = 1.0
-        for at, boost in ramps:
+        for i, (at, boost) in enumerate(ramps):
             before = math.exp(self.rate * at) * boosts
             if target <= before:
                 break
             if target <= before * boost:
-                return at, before, before * boost
+                return at, before, before * boost, i
             boosts *= boost
-        return max(0.0, math.log(target / boosts) / self.rate), target, target
+        return max(0.0, math.log(target / boosts) / self.rate), target, target, None
 
     def seconds(self, target: float, ramps: List[List[float]] = ()) -> float:
         return self.reach(target, ramps)[0]
 
+    def cleared(self, pay: float, ramps: List[List[float]]) -> int:
+        """How many ramps are behind a multiplier of ``pay``."""
+        return sum(pay >= self.multiplier(at, ramps) for at, _ in ramps)
+
     def finish(self, f: Dict[str, Any]) -> Dict[str, Any]:
-        """How a flight ends if nobody touches it: when, where, and whether auto got out first."""
-        at, before, there = self.reach(f["point"], f["ramps"])
-        crash = {"result": "crash", "at": at, "end": f["point"] if there <= f["point"] else before}
+        """How a flight ends if nobody touches it: when, where, on which ramp if it was one,
+        and whether auto got out first."""
+        at, before, there, ramp = self._reach(f["point"], f["ramps"])
+        if there <= f["point"]:
+            before, ramp = f["point"], None
+        crash = {"result": "crash", "at": at, "end": before, "ramp": ramp}
         if f.get("auto"):
             at, _, there = self.reach(f["auto"], f["ramps"])
             if there <= f["point"] + 1e-9:
-                return {"result": "auto", "at": at, "pay": math.floor(there * 100 + 1e-7) / 100, "end": crash["end"]}
+                return {**crash, "result": "auto", "at": at, "pay": math.floor(there * 100 + 1e-7) / 100}
         return crash
 
     # ---- Actions ----
@@ -112,23 +122,23 @@ class Flight:
         if d.get("half"):
             if not self.halves or f["share"] < 1:
                 raise Refused("Half is already banked.")
-            f["share"] = 0.5
-            f["secured"] = chips(f["bet"] * 0.5, pay)
+            f.update(share=0.5, secured=chips(f["bet"] * 0.5, pay), half_pay=pay)
             return {"round": f["id"], "result": "half", "pay": pay, "secured": f["secured"]}
         return self.land(table, "cashed", pay)
 
     def land(self, table: Any, result: str, pay: float) -> Dict[str, Any]:
         f = table.open
-        end = self.finish(f)["end"]
+        last = self.finish(f)
+        end = last["end"]
         payout = f["secured"] + (chips(f["bet"] * f["share"], pay) if pay else 0)
         facts = {f"{table.game.id}_2x": int(pay >= 2), f"{table.game.id}_5x": int(pay >= 5),
-                 "flight_2x": int(pay >= 2), "flight_5x": int(pay >= 5), "halved": int(f["share"] < 1)}
+                 "out": int(pay), "halved": int(f["share"] < 1), "jumps": self.cleared(pay, f["ramps"])}
         events = table.finish(f["bet"], payout, pay if pay else payout / f["bet"], facts)
         table.open = None
         history = table.rec.setdefault("flights", {})
         history[table.game.id] = (history.get(table.game.id) or [])[-19:] + [round(end, 2)]
         out = {"round": f["id"], "result": result, "pay": pay, "payout": payout, "secured": f["secured"],
-               "bet": f["bet"], "point": math.floor(end * 100 + 1e-7) / 100, "events": events}
+               "bet": f["bet"], "point": math.floor(end * 100 + 1e-7) / 100, "ramp": last["ramp"], "events": events}
         table.last = out
         signal = self.signals.pop(f["id"], None)
         if signal:
@@ -147,4 +157,4 @@ class Flight:
 
     def resume(self, f: Dict[str, Any]) -> Dict[str, Any]:
         return {"round": f["id"], "bet": f["bet"], "auto": f["auto"], "ramps": f["ramps"],
-                "secured": f["secured"], "elapsed": max(0.0, time.time() - f["start"])}
+                "secured": f["secured"], "half_pay": f.get("half_pay"), "elapsed": max(0.0, time.time() - f["start"])}

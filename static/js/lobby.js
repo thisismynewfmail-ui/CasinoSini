@@ -3,7 +3,8 @@ import { $, $$, boot, el, icon, chips, fmt, fmtX, esc, ago, clamp, centre, pick,
 import { onFrame, sleep, wait } from './core/loop.js';
 import { sound } from './core/audio.js';
 import * as fx from './core/fx.js';
-import { start, hud, announce, refused, say, overlayOpen, genieRises, Odometer, scene, pulse, get, post } from './core/shell.js';
+import { start, hud, say, collect, overlayOpen, Odometer, scene, pulse, get, post } from './core/shell.js';
+import { jobsReady, paintJobs } from './core/jobs.js';
 import { loadWorld } from './core/scene.js';
 import { Street } from './core/street.js';
 
@@ -26,10 +27,10 @@ function show(i) {
   const g = games[i], r = records[g.id], first = here < 0;
   here = i; prefs.set('venue', g.id);
   document.body.style.cssText = g.style;
-  strip.dataset.panel = i % 2 ? 'right' : 'left';
+  strip.dataset.panel = i % 2 ? 'right' : 'left'; strip.style.setProperty('--emblem', `url(/static/img/emblems/${g.id}.svg)`);
   $('#v-kind').textContent = families[g.family];
   const h = $('#v-name'); h.textContent = g.name; h.style.fontFamily = `"Logo ${g.id}", var(--sign)`; fit(h); document.fonts.load(`60px "Logo ${g.id}"`, g.name).then(() => fit(h));
-  $('#v-tag').textContent = g.tagline;
+  $('#v-tag').textContent = g.tagline; if (!first) $('#v-say').textContent = `${g.name}. ${g.tagline}`;
   $('#v-facts').innerHTML = r?.plays ? `<div><dt>Your best win</dt><dd>${chips(r.best)}</dd></div><div><dt>Best multiplier</dt><dd>${fmtX(r.best_pay)}</dd></div><div><dt>Rounds</dt><dd>${fmt(r.plays)}</dd></div>` : '';
   const next = floor.trophies.find(t => t.game === g.id && !t.won);
   $('#v-goal').innerHTML = next ? `${icon(next.icon)}<span><b>${esc(next.name)}</b> ${esc(next.how)}</span>${chips(next.reward).replace('</svg>', '</svg>+')}` : '';
@@ -159,7 +160,7 @@ async function claimBonus(from) {
   if (!r.ok) { say(r.error); from.disabled = false; return; }
   sound.fanfare(1); pulse(1); fx.shake(0.3); fx.ring(at.x, at.y, { end: 420, width: 24, color: '#ffc940' });
   fx.fountain(at.x, at.y, 60, { width: at.w * 0.6 }); fx.confetti(70); fx.pop(at.x, at.y - 30, `+${fmt(r.amount)}`, 'big');
-  floor.bonus = r.bonus; paintBonus(); paintReady();
+  floor.bonus = r.bonus; paintBonus(); paintReady(); salute(6, ['#ffc940', '#fff0b8', '#ff8a3c']);
   await hud.earn(r.amount, at); hud.settle(r.state);
 }
 $('#gift').addEventListener('click', e => claimBonus(e.currentTarget));
@@ -171,35 +172,13 @@ function paintLamp() {
   $('#lampbox .go')?.addEventListener('click', () => $('#lamp').click());
 }
 
-function paintJobs() {
-  const { quests, match } = floor.quests;
-  $('#jobs').replaceChildren(...quests.map((q, i) => {
-    const li = el('li', { class: `plate job ${q.claimed ? 'claimed' : q.complete ? 'ready' : ''}`, style: `--i:${i};--v:${q.done / q.target}`, html: `<div class="badge">${icon(q.claimed ? 'check' : q.icon)}</div><div><b>${esc(q.label)}</b><div class="bar"><i></i></div></div><em>${fmt(q.done)}<small>/${fmt(q.target)}</small></em>${chips(q.reward)}` });
-    if (q.complete && !q.claimed) { const b = el('button', { class: 'go' }, 'Collect'); b.addEventListener('click', () => claimJob(q.id, b)); li.append(b); }
-    else if (!q.claimed && q.game) li.append(el('button', { class: 'btn', onclick: () => { const k = games.findIndex(g => g.id === q.game); scrollTo({ top: 0, behavior: 'smooth' }); walk(k); } }, 'Go there'));
-    else li.append(el('span', { class: 'muted' }, q.claimed ? 'Collected' : 'Any game'));
-    return li;
-  }));
-  const v = match.total ? match.earned / match.total : 0;
-  $('#match').innerHTML = `<h3>House match</h3><div class="tubes">
-      <div class="tube" style="--v:${v}"><div><i></i></div><b>${fmt(match.earned)}</b><span>You</span></div><div class="eq">${match.claimed ? icon('check') : '='}</div>
-      <div class="tube house" style="--v:${v}"><div><i></i></div><b>${fmt(match.earned)}</b><span>House</span></div></div>
-    ${match.ready ? `<button class="go">Collect the match, ${fmt(match.total)}</button>` : `<p>${match.claimed ? 'Matched in full. New jobs tomorrow.' : match.earned ? `${fmt(match.total - match.earned)} to go and ${fmt(match.total)} more is yours.` : `Worth up to ${fmt(match.total)} on top.`}</p>`}`;
-  const b = $('#match .go'); b?.addEventListener('click', () => claimJob('match', b));
-}
-async function claimJob(id, from) {
-  from.disabled = true;
-  const at = centre(from), r = await post('/api/quests/claim', { id });
-  if (!r.ok) { say(r.error); from.disabled = false; return; }
-  const big = id === 'match'; sound[big ? 'fanfare' : 'win'](big ? 2 : 3); pulse(big ? 1 : 0.5);
-  fx.ring(at.x, at.y, { end: big ? 460 : 240, color: '#ffc940', width: 16 }); fx.fountain(at.x, at.y, big ? 70 : 24); if (big) { fx.confetti(140); fx.shake(0.4); }
-  fx.pop(at.x, at.y - 20, `+${fmt(r.reward)}`, big ? 'big' : '');
-  floor.quests = r.quests; paintJobs(); paintReady();
-  await hud.earn(r.reward, at); hud.settle(r.state);
-}
+const paintBoard = () => paintJobs($('#jobs'), $('#match'), hud.state.jobs, { collect, visit: id => { scrollTo({ top: 0, behavior: 'smooth' }); walk(games.findIndex(g => g.id === id)); } });
+
+/** Fireworks, heard from a few streets away. */
+const salute = (n, colors) => street.fireworks(n, colors, () => { sound.tone(92, { dur: 0.5, vol: 0.13, to: 38, wet: 0.5 }); sound.noise({ at: 0.12, dur: 0.7, vol: 0.03, f: 4200, q: 0.5, wet: 0.5, pan: Math.random() * 1.4 - 0.7 }); });
 
 /** How many rewards are waiting below the street. */
-function paintReady() { const n = (floor.bonus.available ? 1 : 0) + floor.quests.ready + (hud.state.lamp.ready ? 1 : 0), b = $('b', more); b.hidden = !n; b.textContent = n; }
+function paintReady() { const n = (floor.bonus.available ? 1 : 0) + jobsReady(hud.state.jobs) + (hud.state.lamp.ready ? 1 : 0), b = $('b', more); b.hidden = !n; b.textContent = n; }
 
 // ---- Jackpots, people, trophies, you ----
 
@@ -252,13 +231,15 @@ function paintTickers() {
     street.setTicker(i, g.id === 'geniesgold' ? `Grand ${fmt(p.grand)}   ◆   Major ${fmt(p.major)}   ◆   Minor ${fmt(p.minor)}   ◆   Mini ${fmt(p.mini)}` : hit ? `${hit.name} hit ${fmtX(hit.pay)} here for ${fmt(hit.payout)}` : g.tagline);
   }
 }
-function paintAll() { paintBonus(); paintLamp(); paintJobs(); paintReady(); paintPots(); paintPeople(); paintTrophies(); paintYou(); }
+function paintAll() { paintBonus(); paintLamp(); paintBoard(); paintReady(); paintPots(); paintPeople(); paintTrophies(); paintYou(); }
 async function refresh() {
   const r = await get('/api/floor');
   if (!r.ok) return;
-  floor = r.floor; paintPots(); paintPeople(); paintJobs(); paintReady(); paintTickers();
+  const newest = Math.max(0, ...floor.wins.map(w => w.ts)), news = r.floor.wins.find(w => w.ts > newest && w.username !== user.username);
+  floor = r.floor; hud.settle(r.state);
+  if (news && !overlayOpen()) { const i = games.findIndex(g => g.id === news.game); say(`${news.name} just hit ${news.kind === 'jackpot' ? 'a jackpot' : fmtX(news.pay)} on ${nameOf(news.game)}, ${fmt(news.payout)} chips`, 'star'); salute(news.kind === 'jackpot' ? 9 : 4, games[i]?.colors.slice(0, 2)); if (i >= 0) { street.games[i].hotTo = 1; setTimeout(() => street.hover(here), 4000); } } paintPots(); paintPeople(); paintTickers();
 }
-document.addEventListener('hud', () => { if (!hud.state) return; paintLamp(); paintYou(); paintReady(); });
+document.addEventListener('hud', () => { if (!hud.state) return; paintLamp(); paintBoard(); paintYou(); paintReady(); });
 setInterval(() => { if (!document.hidden && !leaving) refresh(); }, 20000);
 
 // Sections wake up as they come into view
@@ -290,7 +271,7 @@ else if (fresh && !calm()) {
   street.u = street.to = -1; street.power = 0.25;
   const off = onFrame(dt => { street.power = Math.min(1, street.power + dt * 0.9); if (street.power >= 1) off(); });
   street.light(170, (g, k) => { if (k < 7) sound.neon(); });
-  await wait(900); street.walk(last); await wait(1150); show(last);
+  await wait(900); street.walk(last); salute(7); await wait(1150); show(last);
 } else { street.light(); street.u = street.to = last; show(last); }
 if (here < 0) show(last);
 document.body.classList.add('open');

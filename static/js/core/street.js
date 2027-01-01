@@ -1,7 +1,7 @@
 // The Strip: a wet neon street in WebGL. Every game has a building with its own sign
 // and its own world playing on the big screen. The camera walks from venue to venue,
 // flies through a screen into its game, or drives the whole length behind the sign-in.
-import { clamp, lerp, rand, calm, TAU } from './util.js';
+import { clamp, lerp, rand, pick, calm, TAU } from './util.js';
 import { ease, tween } from './loop.js';
 import { gl, scene, paintWith, drawWorld, loadWorld, bindTriangle } from './scene.js';
 import { NOISE } from './shaders.js';
@@ -283,6 +283,7 @@ export class Street {
     this.u = 0; this.v = 0; this.to = 0; this.inside = 0; this.lift = 0; this.dim = 0; this.power = 1; this.speed = 0; this.warp = 0;
     this.mode = 'walk'; this.road = 0; this.look = { x: 0, y: 0 }; this.turn = 0; this.step = 0;
     this.walkers = Array.from({ length: 20 }, (_, i) => ({ x: (i % 2 ? 1 : -1) * rand(5.5, 8), z: rand(-70, 8), v: rand(0.7, 1.5) * (i % 4 < 2 ? 1 : -1), k: i % 4, t: rand(9) }));
+    this.shells = [];
     this.flyers = Array.from({ length: 7 }, (_, i) => ({ x: rand(-4, 4), y: 15 + i * 1.7 + rand(1), z: rand(-150, 10), v: (i % 2 ? 1 : -1) * rand(14, 30) }));
   }
 
@@ -643,6 +644,16 @@ export class Street {
       if (!near) continue;
       for (let j = 0; j < 6; j++) { const q = (t * 0.16 + j / 6) % 1, e = q * (1 - q) * 0.17 * on; add(x + Math.sin(j * 2 + t * 0.6) * q * 1.3, q * 5.5, z, 0.7 + q * 2.6, 0.7 + q * 2, near.c[0] * e + e * 0.25, near.c[1] * e + e * 0.25, near.c[2] * e + e * 0.3); }
     }
+    this.shells = this.shells.filter(f => t < f.at + 2.1);
+    for (const f of this.shells) {
+      const a = t - f.at;
+      if (a < -0.75) continue;
+      if (a < 0) { const q = 1 + a / 0.75, y = 3 + (f.y - 3) * (1 - (1 - q) ** 2); for (let k = 0; k < 4; k++) add(f.x + Math.sin(y * 0.8) * 0.1, y - k * 0.55, f.z, 0.5 - k * 0.08, 0.7 - k * 0.1, 1.4 / (k + 1), 1 / (k + 1), 0.5 / (k + 1)); continue; }
+      if (!f.sparks) { f.sparks = Array.from({ length: 46 }, () => { const h = rand(-1, 1), w = rand(TAU), r = Math.sqrt(1 - h * h), v = rand(7.5, 11); return [Math.cos(w) * r * v, h * v, Math.sin(w) * r * v, rand()]; }); f.onburst?.(); }
+      const go = (1 - Math.exp(-a * 2.3)) / 2.3, fade = Math.max(0, 1 - a / 2) ** 1.6;
+      if (a < 0.16) add(f.x, f.y, f.z, 9, 9, f.c[0], f.c[1], f.c[2]);
+      for (const [x, y, z, j] of f.sparks) { const e = fade * (j > 0.6 ? 0.55 + 0.75 * Math.sin(t * 40 + j * 90) : 1) * 2.6, size = 0.34 + 0.3 * fade; add(f.x + x * go, f.y + y * go - 1.5 * a * a, f.z + z * go, size, size, (f.c[0] * 0.8 + 0.2) * e, (f.c[1] * 0.8 + 0.2) * e, (f.c[2] * 0.8 + 0.2) * e); }
+    }
     for (const m of this.walkers) { m.t += dt; m.z += m.v * dt; if (m.z > cam.z + 6) m.z -= 56; if (m.z < cam.z - 50) m.z += 56; }
     this.glow.n = n;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.glow.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, d.subarray(0, n * 60));
@@ -669,6 +680,11 @@ export class Street {
       if (inside) return g.i;
     }
     return -1;
+  }
+  /** Fireworks over the far end of the street. */
+  fireworks(n = 4, colors = ['#ffc940', '#ff3d9a', '#27e9ff', '#35f39a'], onburst) {
+    if (!gl || !this.cam || calm()) return;
+    for (let k = 0; k < n; k++) this.shells.push({ at: scene.time + 0.75 + k * rand(0.22, 0.5), x: this.cam.x * 0.4 + rand(-9, 9), y: rand(14, 24), z: this.cam.z - rand(34, 58), c: rgb(pick(colors)), onburst });
   }
   hover(i) { this.games.forEach(g => { g.hotTo = g.i === i ? 1 : 0; }); }
   walk(i) { this.to = clamp(i, 0, this.n - 1); if (calm()) { this.u = this.to; this.v = 0; this.fade = 0.25; } }

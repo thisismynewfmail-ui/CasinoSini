@@ -130,11 +130,12 @@ export function confetti(n = 120, colors = ['#ff3d9a', '#27e9ff', '#ffc940', '#3
 /** Coins fly from a win to the balance; each(i) fires as every coin lands. */
 export function fly(from, to, n = 10, { each, done, size = 26, gap = 42 } = {}) {
   const count = Math.max(1, Math.min(n, calm() ? 4 : 22));
+  let landed = 0;                                          // they don't all arrive in the order they left
   for (let i = 0; i < count; i++) {
     const a = rand(TAU), d = rand(24, 90);
     emit('coin', { x: from.x, y: from.y, size: size * rand(0.8, 1.1), life: 0.72 + rand(0.12), delay: i * gap / 1000, spin: rand(12, 22), seed: rand(16),
       path: { a: from, b: { x: from.x + Math.cos(a) * d, y: from.y + Math.sin(a) * d - 60 }, c: { x: lerp(from.x, to.x, 0.5) + rand(-120, 120), y: Math.min(from.y, to.y) - 40 }, d: to },
-      then() { each?.(i, count); if (i === count - 1) done?.(); } });
+      then() { each?.(landed++, count); if (landed === count) done?.(); } });
   }
 }
 

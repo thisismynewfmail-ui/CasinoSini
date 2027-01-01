@@ -188,16 +188,16 @@ input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; border: 0; bo
 .trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; } .trio > div { padding: 12px 14px; border-radius: 14px; background: #060919a6; border: 1px solid var(--line); } .trio b { display: block; font: 400 26px/1.1 var(--num); } .trio span { font-size: 13.5px; color: var(--muted); }
 
 /* ---- Big win ---- */
-.big { position: fixed; inset: 0; z-index: 55; display: grid; place-content: center; justify-items: center; text-align: center; cursor: pointer; background: radial-gradient(closest-side at 50% 50%, rgba(3, 4, 14, 0.5), rgba(3, 4, 14, 0.88)); animation: fade-in 0.3s; }
-.big.leaving { animation: fade-out 0.45s forwards; }
-.big::before, .big::after { content: ""; position: absolute; left: 50%; top: 50%; width: 190vmax; height: 190vmax; margin: -95vmax; border-radius: 50%; background: repeating-conic-gradient(color-mix(in srgb, var(--tier) 26%, transparent) 0 5deg, transparent 5deg 15deg); -webkit-mask: radial-gradient(closest-side, #000 8%, transparent 62%); mask: radial-gradient(closest-side, #000 8%, transparent 62%); animation: turn 34s linear infinite; }
-.big::after { background: repeating-conic-gradient(transparent 0 11deg, color-mix(in srgb, var(--tier) 16%, transparent) 11deg 19deg, transparent 19deg 30deg); animation: turn 52s linear infinite reverse; }
-.big > * { position: relative; z-index: 1; }
-.big h2 { display: flex; justify-content: center; font: 400 clamp(56px, 13vw, 176px)/0.86 var(--num); letter-spacing: -0.01em; }
-.big h2 span { display: inline-block; min-width: 0.26em; color: transparent; background: linear-gradient(180deg, #fff 12%, var(--tier-hi) 34%, var(--tier) 56%, var(--tier-lo) 82%); -webkit-background-clip: text; background-clip: text; filter: drop-shadow(0 2px 0 var(--tier-lo)) drop-shadow(0 7px 0 rgba(0, 0, 0, 0.6)) drop-shadow(0 0 34px color-mix(in srgb, var(--tier) 65%, transparent)); animation: letter 0.7s var(--spring) both, sway 2.6s ease-in-out infinite; animation-delay: calc(var(--i) * 45ms), calc(var(--i) * 120ms + 0.7s); }
-.big output { font: 400 clamp(52px, 11vw, 132px)/1 var(--num); color: #fff; display: inline-flex; align-items: center; gap: 0.18em; text-shadow: 0 4px 0 rgba(0, 0, 0, 0.5), 0 0 50px color-mix(in srgb, var(--tier) 80%, transparent); margin-top: 0.12em; }
-.big output .ic { width: 0.62em; height: 0.62em; color: var(--gold); filter: drop-shadow(0 4px 0 #0008); }
-.big em { font-style: normal; font-weight: 600; font-size: clamp(18px, 2.6vw, 28px); color: var(--tier-hi); margin-top: 0.5em; }
+.bigwin { position: fixed; inset: 0; z-index: 55; display: grid; place-content: center; justify-items: center; text-align: center; cursor: pointer; background: radial-gradient(closest-side at 50% 50%, rgba(3, 4, 14, 0.5), rgba(3, 4, 14, 0.88)); animation: fade-in 0.3s; }
+.bigwin.leaving { animation: fade-out 0.45s forwards; }
+.bigwin::before, .bigwin::after { content: ""; position: absolute; left: 50%; top: 50%; width: 190vmax; height: 190vmax; margin: -95vmax; border-radius: 50%; background: repeating-conic-gradient(color-mix(in srgb, var(--tier) 26%, transparent) 0 5deg, transparent 5deg 15deg); -webkit-mask: radial-gradient(closest-side, #000 8%, transparent 62%); mask: radial-gradient(closest-side, #000 8%, transparent 62%); animation: turn 34s linear infinite; }
+.bigwin::after { background: repeating-conic-gradient(transparent 0 11deg, color-mix(in srgb, var(--tier) 16%, transparent) 11deg 19deg, transparent 19deg 30deg); animation: turn 52s linear infinite reverse; }
+.bigwin > * { position: relative; z-index: 1; }
+.bigwin h2 { display: flex; justify-content: center; font: 400 clamp(56px, 13vw, 176px)/0.86 var(--num); letter-spacing: -0.01em; }
+.bigwin h2 span { display: inline-block; min-width: 0.26em; color: transparent; background: linear-gradient(180deg, #fff 12%, var(--tier-hi) 34%, var(--tier) 56%, var(--tier-lo) 82%); -webkit-background-clip: text; background-clip: text; filter: drop-shadow(0 2px 0 var(--tier-lo)) drop-shadow(0 7px 0 rgba(0, 0, 0, 0.6)) drop-shadow(0 0 34px color-mix(in srgb, var(--tier) 65%, transparent)); animation: letter 0.7s var(--spring) both, sway 2.6s ease-in-out infinite; animation-delay: calc(var(--i) * 45ms), calc(var(--i) * 120ms + 0.7s); }
+.bigwin output { font: 400 clamp(52px, 11vw, 132px)/1 var(--num); color: #fff; display: inline-flex; align-items: center; gap: 0.18em; text-shadow: 0 4px 0 rgba(0, 0, 0, 0.5), 0 0 50px color-mix(in srgb, var(--tier) 80%, transparent); margin-top: 0.12em; }
+.bigwin output .ic { width: 0.62em; height: 0.62em; color: var(--gold); filter: drop-shadow(0 4px 0 #0008); }
+.bigwin em { font-style: normal; font-weight: 600; font-size: clamp(18px, 2.6vw, 28px); color: var(--tier-hi); margin-top: 0.5em; }
 @keyframes letter { from { opacity: 0; transform: translateY(0.5em) scale(0.2) rotate(-16deg); } }
 @keyframes sway { 50% { transform: translateY(-0.05em) rotate(1.2deg); } }
 @keyframes turn { to { transform: rotate(1turn); } }

@@ -147,13 +147,12 @@ def session_state(stats: Dict[str, Any]) -> Dict[str, Any]:
 
 def hud(rec: Dict[str, Any], casino: Dict[str, Any]) -> Dict[str, Any]:
     stats = economy.stats_of(rec)
-    quests = economy.quest_state(rec)
     return {
         "tokens": int(rec.get("tokens") or 0),
         "stats": stats,
         "level": economy.level_state(stats),
         "lamp": economy.lamp_state(rec, casino),
-        "quests_ready": quests["ready"] + int(quests["match"]["ready"]),
+        "jobs": economy.quest_state(rec),
         "session": session_state(stats),
     }
 
@@ -267,8 +266,8 @@ def create_app(base_dir: str) -> Flask:
         for win in wins:                     # newest first, so the first per game is its latest
             hits.setdefault(win["game"], win)
         return {"pools": store.floor.pools(seeds), "wins": wins[:12], "hits": hits,
-                "bonus": economy.bonus_state(rec, casino), "quests": economy.quest_state(rec),
-                "trophies": economy.trophy_state(rec), "board": leaderboard(rec["username"])}
+                "bonus": economy.bonus_state(rec, casino), "trophies": economy.trophy_state(rec),
+                "board": leaderboard(rec["username"])}
 
     @app.route("/game/<name>")
     def game_page(name: str):

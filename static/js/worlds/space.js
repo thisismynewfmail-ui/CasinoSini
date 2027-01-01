@@ -13,6 +13,20 @@ vec3 globe(vec3 c,vec2 p,vec2 o,float r,vec3 a,vec3 b,vec3 air,float n){
     float m=fbm(v*n/(.6+z)+o.x*9.);
     c=mix(c,mix(a,b,smoothstep(.34,.62,m))*(.04+1.1*li)+air*pow(1.-z,3.)*.8,smoothstep(1.,.985,d));}
   return c;}
+// Light stretched out from a point ahead, and the throat that opens past 60x
+vec3 warp(vec2 p,float w){
+  vec2 v=p-vec2(0.,.30);float r=length(v),an=atan(v.y,v.x)/6.2832;vec3 s=vec3(0.);
+  for(int i=0;i<3;i++){float k=float(i),n=46.+38.*k,c=floor(an*n),h=h2(vec2(c,k*7.+1.)),t=fract(h*17.+P.y*(.20+.34*h1(c+k*9.)));
+    float q=t*t*1.7,len=.03+.55*t*w;float l=smoothstep(q-len,q,r)*smoothstep(q+.012,q,r)*smoothstep(.42,.06,abs(fract(an*n)-.5))*step(.52,h);
+    s+=mix(vec3(.45,.75,1.),vec3(1.,.62,.95),h1(c*3.+k))*l*t*(.9+.4*k);}
+  return s*w;}
+vec3 throat(vec2 p,float w){
+  vec2 v=p-vec2(0.,.30);float r=length(v)+.0001,an=atan(v.y,v.x);
+  vec2 q=vec2(an/6.2832*6.+.35/r*.6,.42/r+P.y*.9);q.x=abs(fract(q.x*.5)-.5)*6.;
+  float n=fbm(q),m=fbm(q*2.1+7.);
+  vec3 c=mix(vec3(.06,.10,.55),vec3(.85,.18,.95),smoothstep(.3,.7,n))*pow(smoothstep(.25,.85,m),1.3)*1.9;
+  c+=vec3(.5,.9,1.)*pow(smoothstep(.55,.85,n),3.)*1.4;
+  return c*smoothstep(.02,.35,r)*w+vec3(.85,.93,1.)*exp(-r*15.)*1.7*w;}
 vec3 world(vec2 p){
   float a=P.x,asp=R.x/R.y;
   vec3 top=mix(vec3(.035,.05,.19),vec3(.003,.005,.018),smoothstep(0.,1.3,a));
@@ -25,6 +39,8 @@ vec3 world(vec2 p){
   if(deep>.01){vec2 q=p*1.35+vec2(a*.35,P.y*.02);float n=fbm(q+fbm(q*1.7+T*.02)*.9),m=fbm(q*1.9+9.);
     c+=mix(vec3(.85,.10,.55),vec3(.06,.40,.95),smoothstep(.35,.65,m))*pow(smoothstep(.34,.86,n),1.5)*deep*1.05;
     c+=vec3(1.,.75,.5)*pow(smoothstep(.56,.9,n),3.)*deep*.8;}
+  float hole=smoothstep(3.95,4.5,a);if(hole>.01)c=mix(c,c*.25,hole)+throat(p,hole);
+  float fast=smoothstep(1.9,3.6,a)*P.z;if(fast>.01)c+=warp(p,fast);
   c=globe(c,p,vec2(asp*.27,.17-(a-2.12)*.62),.17,vec3(.34,.35,.40),vec3(.80,.80,.84),vec3(.30,.34,.45),3.4);
   {vec2 o=vec2(-asp*.27,.14-(a-3.05)*.55);c=globe(c,p,o,.13,vec3(.62,.26,.13),vec3(.95,.66,.36),vec3(.55,.28,.15),2.4);
    vec2 r=mat2(.94,.34,-.34,.94)*(p-o);float d=length(r*vec2(1.,4.2));float front=max(step(r.y,0.),step(.13,length(p-o)));

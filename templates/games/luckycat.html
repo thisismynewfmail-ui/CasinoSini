@@ -1,0 +1,13 @@
+{% extends "games/_game.html" %}
+{% block backdrop %}<canvas id="table" class="backdrop" data-shake role="img" aria-label="Pachinko board"></canvas>{% endblock %}
+{% block stage %}
+<div class="triple">
+  <section class="panel" aria-label="Board">
+    <h2>Board</h2>
+    <div class="seg tall" id="mode">{% for key, label in [('evening','Evening'),('festival','Festival'),('fever','Fever')] %}<button data-v="{{ key }}">{{ label }}<small></small></button>{% endfor %}</div>
+    <p id="mode-note"></p>
+  </section>
+  <div class="space" id="space"></div>
+  <div class="booth"><ol class="tape" id="tape" aria-label="Recent balls"></ol><div class="neko" id="neko" aria-hidden="true"></div></div>
+</div>
+{% endblock %}

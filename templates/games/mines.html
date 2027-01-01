@@ -1,12 +1,16 @@
 {% extends "games/_game.html" %}
 {% block stage %}
 <div class="dig" id="dig">
-  <section class="picker" aria-label="Bombs">
-    <h2 class="lab">Bombs on the board</h2>
-    <div class="seg" id="bombs"></div>
-    <label class="slide"><input type="range" id="bomb-range" min="1" max="24" aria-label="Number of bombs"><output id="bomb-n"></output></label>
-  </section>
-  <div class="board" id="board" role="group" aria-label="Tiles"></div>
+  <div class="side">
+    <div class="timber" aria-hidden="true"><span>Gem Mines</span></div>
+    <section class="picker" aria-label="Bombs">
+      <h2 class="lab">Bombs on the board</h2>
+      <div class="seg" id="bombs"></div>
+      <label class="slide"><input type="range" id="bomb-range" min="1" max="24" aria-label="Number of bombs"><output id="bomb-n"></output></label>
+    </section>
+    <div class="cart" id="cart" aria-hidden="true"><div class="tub"><img src="/static/img/mines/cart_back.svg" alt=""><div id="load"></div><img src="/static/img/mines/cart_front.svg" alt=""><b id="tally"></b></div></div>
+  </div>
+  <div class="face" id="face"><canvas id="rock" aria-hidden="true"></canvas><div class="board" id="board" role="group" aria-label="Tiles"></div></div>
   <section class="climb" aria-label="What each gem pays">
     <div class="next" id="next"></div>
     <ol id="ladder"></ol>

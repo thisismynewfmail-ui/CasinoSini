@@ -1,16 +1,1 @@
-/* ---- Aether Crash ---- */
-.flight { position: relative; }
-.mult { position: absolute; left: 0; right: 0; top: 7%; text-align: center; pointer-events: none; z-index: 2; }
-.mult b { display: inline-block; font: 400 clamp(84px, 15vmin, 190px)/0.9 var(--num); color: #fff; text-shadow: 0 6px 0 rgba(0, 0, 0, 0.35), 0 0 70px color-mix(in srgb, var(--heat, #ff8f3f) 75%, transparent); will-change: transform; }
-.mult span { display: block; font-weight: 600; font-size: clamp(17px, 2.3vmin, 24px); color: #d4e2ff; margin-top: 2px; text-shadow: 0 2px 10px #000a; min-height: 1.5em; }
-.mult.down b { color: #ff6a78; text-shadow: 0 6px 0 rgba(0, 0, 0, 0.4), 0 0 60px #ff2440aa; } .mult.out b { color: #7dffc0; text-shadow: 0 6px 0 rgba(0, 0, 0, 0.4), 0 0 70px #20e08c99; }
-.points { position: absolute; z-index: 3; left: 18px; top: 50%; transform: translateY(-50%); list-style: none; display: grid; gap: 6px; }
-.points li { min-width: 78px; padding: 5px 12px 3px; border-radius: 10px; font: 400 19px/1.25 var(--num); text-align: center; background: rgba(8, 11, 30, 0.72); border: 1px solid var(--line); color: #8fb4ff; }
-.points li.mid { color: #ffd15c; border-color: #ffc94055; } .points li.high { color: #ff8fd0; border-color: #ff5fae77; box-shadow: 0 0 18px #ff5fae55; } .points li:first-child { animation: letter 0.5s var(--spring); }
-.auto-box { position: absolute; z-index: 3; right: 18px; top: 50%; transform: translateY(-50%); width: 214px; padding: 16px; border-radius: 20px; background: rgba(8, 11, 30, 0.72); border: 1px solid var(--line); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); transition: opacity 0.3s; }
-.auto-box label > span:first-child { display: block; font-weight: 600; font-size: 15px; color: var(--muted); margin-bottom: 8px; } .auto-box .bet { grid-template-columns: 46px 1fr 46px; height: 54px; } .auto-box .bet button { height: 52px; } .auto-box .bet input { width: 100%; max-width: none; } .auto-box p { margin-top: 9px; color: var(--muted); font-size: 14.5px; min-height: 2.9em; }
-.flying .auto-box { opacity: 0.55; pointer-events: none; }
-@media (max-width: 900px) {
-  .points { left: 10px; right: 10px; top: 4px; transform: none; display: flex; overflow: hidden; } .points li { min-width: 0; flex: none; font-size: 16px; padding: 4px 9px 2px; }
-  .mult { top: 11%; } .auto-box { top: auto; bottom: 4px; right: 12px; left: 12px; transform: none; width: auto; padding: 8px 12px; display: grid; grid-template-columns: 1fr; } .auto-box label { display: flex; align-items: center; justify-content: space-between; gap: 10px; } .auto-box label > span:first-child { margin: 0; } .auto-box .bet { width: 176px; height: 46px; } .auto-box .bet button { height: 44px; } .auto-box p { min-height: 0; margin: 0; display: none; }
-}
+/* Aether Crash uses the shared flight stage in flight.css. */
