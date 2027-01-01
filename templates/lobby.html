@@ -3,291 +3,729 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>Neon Casino</title>
+<title>Lobby &middot; Neon Casino</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/design-system.css') }}">
 <script src="{{ url_for('static', filename='js/engine.js') }}"></script>
 <style>
-.lobby-bg {
-  position: fixed; inset: 0; z-index: -1;
-  background:
-    radial-gradient(ellipse 70% 55% at 50% -8%, rgba(168,85,247,0.22) 0%, transparent 60%),
-    radial-gradient(ellipse 60% 50% at 12% 30%, rgba(99,102,241,0.16) 0%, transparent 55%),
-    radial-gradient(ellipse 60% 50% at 88% 35%, rgba(244,114,208,0.12) 0%, transparent 55%),
-    radial-gradient(ellipse 90% 60% at 50% 112%, rgba(255,210,74,0.10) 0%, transparent 60%),
-    var(--bg-primary);
-  animation: bgShift 16s ease-in-out infinite alternate;
-}
-.lobby-bg::after {
-  content: ""; position: absolute; inset: 0;
-  background:
-    repeating-linear-gradient(0deg, transparent 0 73px, rgba(255,255,255,0.02) 73px 74px),
-    repeating-linear-gradient(90deg, transparent 0 73px, rgba(255,255,255,0.02) 73px 74px);
-  -webkit-mask-image: radial-gradient(ellipse 80% 80% at 50% 38%, #000, transparent 78%);
-  mask-image: radial-gradient(ellipse 80% 80% at 50% 38%, #000, transparent 78%);
-  pointer-events: none;
-}
-@keyframes bgShift {
-  0% { background-position: 0% 0%, 100% 0%, 50% 0%, 50% 100%; }
-  100% { background-position: 6% 12%, 92% 14%, 46% 92%, 50% 88%; }
-}
-.lobby-header {
-  text-align: center;
-  padding: 96px 16px 8px;
-}
-.lobby-header h1 {
-  font-size: 40px;
-  font-weight: 900;
-  letter-spacing: -0.03em;
-  background: linear-gradient(135deg, #fff 10%, var(--accent-gold) 50%, var(--accent-amber));
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-  filter: drop-shadow(0 2px 18px rgba(255,210,74,0.30));
-}
-.lobby-header p {
-  color: var(--text-secondary);
-  font-size: 13px;
-  margin-top: 6px;
-  text-transform: uppercase;
-  letter-spacing: 0.22em;
-}
-.lobby-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 16px;
-  padding: 20px 16px 40px;
-  max-width: 420px;
+/* =========================================================================
+   LOBBY — the layout IS the funnel. Reading top to bottom:
+
+     1  HUD .............. bankroll + rank + session (orientation)
+     2  Welcome .......... who you are, what rank you hold
+     3  Daily bonus ...... reciprocity: a free gift before any ask
+     4  Featured ......... the flagship, with the live jackpot ceiling
+     5  Quests ........... today's three goals, each with a real payout
+     6  Game grid ........ the remaining choice set
+     7  Live wins ........ real social proof from real settled bets
+     8  Leaderboard ...... standing, and the gap to the player above
+     9  Session .......... an honest read on the current sitting
+
+   Only steps 3 and 4 carry saturated fills. Everything below is neutral
+   until hovered, so the eye is never asked to choose between two CTAs.
+   ========================================================================= */
+
+.lobby-shell {
   width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 82px 16px 56px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
-@media (min-width: 480px) {
-  .lobby-grid { grid-template-columns: 1fr 1fr; max-width: 600px; }
+
+/* ---- 2. Welcome ---- */
+.welcome {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
 }
-.game-card {
-  background:
-    linear-gradient(180deg, rgba(255,255,255,0.05), transparent 42%),
-    var(--bg-card);
+.welcome-text { flex: 1; min-width: 0; }
+.welcome-hi {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.welcome-hi .name {
+  background: linear-gradient(135deg, #fff 10%, var(--brand-gold-500) 60%, var(--brand-gold-700));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.welcome-sub { font-size: 12.5px; color: var(--text-secondary); margin-top: 3px; }
+.welcome-rank { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+/* ---- 3. Daily bonus (reciprocity) ---- */
+.bonus {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 18px;
   border-radius: var(--radius-lg);
-  padding: 28px 20px;
-  cursor: pointer;
+  border: 1px solid rgba(255,210,74,0.34);
+  background:
+    radial-gradient(ellipse 60% 130% at 0% 50%, rgba(255,210,74,0.15), transparent 70%),
+    var(--surface-raised);
+  box-shadow: var(--shadow-card);
+}
+.bonus.is-claimed { border-color: var(--line); opacity: 0.85; }
+.bonus-icon {
+  font-size: 34px;
+  line-height: 1;
+  flex-shrink: 0;
+  filter: drop-shadow(0 4px 14px rgba(255,210,74,0.5));
+  animation: ds-float 2.6s var(--ease) infinite;
+}
+.bonus.is-claimed .bonus-icon { animation: none; filter: grayscale(0.45) brightness(0.8); }
+.bonus-text { flex: 1; min-width: 0; }
+.bonus-title { font-size: 15px; font-weight: 800; }
+.bonus-sub { font-size: 12.5px; color: var(--text-secondary); margin-top: 2px; }
+.bonus-sub b { color: var(--brand-gold-500); }
+
+/* ---- 4. Featured flagship ---- */
+.featured {
+  position: relative;
+  display: block;
+  overflow: hidden;
   text-decoration: none;
   color: inherit;
+  border-radius: var(--radius-lg);
+  border: 1px solid rgba(217,70,239,0.42);
+  background:
+    radial-gradient(ellipse 90% 70% at 82% 0%, rgba(217,70,239,0.28), transparent 62%),
+    radial-gradient(ellipse 70% 60% at 0% 100%, rgba(255,210,74,0.14), transparent 60%),
+    var(--surface-raised);
+  box-shadow: var(--shadow-card);
+  transition: transform var(--dur-mid) var(--ease), box-shadow var(--dur-mid) var(--ease), border-color var(--dur-mid) var(--ease);
+}
+.featured:hover {
+  transform: translateY(-5px);
+  border-color: rgba(217,70,239,0.75);
+  box-shadow: 0 26px 60px rgba(217,70,239,0.32);
+}
+.featured-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px 0;
+}
+.featured-body { padding: 16px 20px 20px; display: flex; align-items: center; gap: 18px; }
+.featured-emoji {
+  font-size: 56px;
+  line-height: 1;
+  flex-shrink: 0;
+  filter: drop-shadow(0 8px 22px rgba(217,70,239,0.5));
+  transition: transform var(--dur-mid) var(--ease);
+}
+.featured:hover .featured-emoji { transform: scale(1.08) rotate(-4deg); }
+.featured-main { flex: 1; min-width: 0; }
+.featured-name { font-size: 23px; font-weight: 900; letter-spacing: -0.02em; color: #ecaffb; }
+.featured-desc { font-size: 12.5px; color: var(--text-secondary); margin-top: 4px; line-height: 1.45; }
+
+/* The four live pools, biggest first — the ceiling made concrete. */
+.jackpot-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 7px;
+  margin-top: 13px;
+}
+.jp-cell {
+  padding: 8px 6px;
+  border-radius: 11px;
+  text-align: center;
+  background: var(--surface-sunken);
+  border: 1px solid var(--line);
+}
+.jp-cell.grand { border-color: rgba(255,210,74,0.42); background: rgba(255,210,74,0.09); }
+.jp-cell .lbl {
+  display: block;
+  font-size: 8.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.11em;
+  color: var(--text-faint);
+  margin-bottom: 2px;
+}
+.jp-cell.grand .lbl { color: var(--brand-gold-500); }
+.jp-cell .val {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+.jp-cell.grand .val { color: var(--brand-gold-500); text-shadow: 0 0 14px rgba(255,210,74,0.45); }
+.featured-cta {
+  margin-top: 14px;
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px;
+  min-height: 52px;
+  font-size: 16px;
+  font-weight: 800;
+  color: #fff;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(135deg, var(--brand-violet-500), var(--brand-magenta-500) 60%, #ec4899);
+  box-shadow: 0 8px 26px rgba(217,70,239,0.5);
+  transition: filter var(--dur-mid) var(--ease), box-shadow var(--dur-mid) var(--ease);
+}
+.featured:hover .featured-cta { filter: brightness(1.08); box-shadow: 0 12px 36px rgba(217,70,239,0.72); }
+@media (max-width: 520px) {
+  .featured-body { flex-direction: column; text-align: center; }
+  .jackpot-strip { grid-template-columns: repeat(2, 1fr); }
+}
+
+/* ---- 5. Quests ---- */
+.quests { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+@media (max-width: 620px) { .quests { grid-template-columns: 1fr; } }
+.quest {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 13px 14px;
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  transition: border-color var(--dur-mid) var(--ease), transform var(--dur-mid) var(--ease);
+}
+.quest:hover { transform: translateY(-2px); border-color: var(--line-strong); }
+.quest.is-ready { border-color: rgba(46,224,106,0.5); background: rgba(46,224,106,0.06); }
+.quest.is-done { opacity: 0.55; }
+.quest-head { display: flex; align-items: center; gap: 8px; }
+.quest-icon { font-size: 17px; line-height: 1; }
+.quest-label { font-size: 12.5px; font-weight: 700; flex: 1; min-width: 0; }
+.quest-reward {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--brand-gold-500);
+}
+.quest-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; }
+.quest-count { font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); }
+
+/* ---- 6. Game grid ---- */
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; }
+.card-game {
+  position: relative;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 8px;
+  gap: 6px;
+  padding: 20px 16px;
+  text-decoration: none;
+  color: inherit;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(180deg, rgba(255,255,255,0.05), transparent 42%), var(--surface-raised);
   border: 1px solid var(--line);
-  box-shadow: 0 10px 30px rgba(0,0,0,0.40);
-  transition: transform 0.28s cubic-bezier(0.175,0.885,0.32,1.275), box-shadow 0.28s ease, border-color 0.28s ease;
-  position: relative;
-  overflow: hidden;
+  box-shadow: var(--shadow-soft);
+  transition: transform var(--dur-mid) var(--ease-back), box-shadow var(--dur-mid) var(--ease), border-color var(--dur-mid) var(--ease);
 }
-.game-card::before {
+.card-game::before {
   content: '';
-  position: absolute; inset: 0;
+  position: absolute;
+  inset: 0;
   opacity: 0;
-  transition: opacity 0.3s ease;
   border-radius: inherit;
   pointer-events: none;
+  background: radial-gradient(ellipse 90% 60% at 50% 0%, color-mix(in srgb, var(--hue) 22%, transparent), transparent 70%);
+  transition: opacity var(--dur-mid) var(--ease);
 }
-.game-card:hover {
-  transform: translateY(-8px);
-  box-shadow: 0 22px 50px rgba(0,0,0,0.55);
+.card-game:hover {
+  transform: translateY(-6px);
+  border-color: color-mix(in srgb, var(--hue) 55%, transparent);
+  box-shadow: 0 20px 46px color-mix(in srgb, var(--hue) 28%, transparent);
 }
-.game-card:hover::before { opacity: 1; }
-.game-card:active {
-  transform: translateY(-3px) scale(0.99);
-}
-.game-card .card-icon {
-  font-size: 46px;
+.card-game:hover::before { opacity: 1; }
+.card-game .icon {
+  font-size: 38px;
   line-height: 1;
-  margin-bottom: 4px;
   filter: drop-shadow(0 6px 16px rgba(0,0,0,0.5));
-  transition: transform 0.28s var(--ease);
+  transition: transform var(--dur-mid) var(--ease);
 }
-.game-card:hover .card-icon { transform: scale(1.12) translateY(-2px); }
-.game-card .card-name {
-  font-size: 18px;
-  font-weight: 700;
-}
-.game-card .card-desc {
+.card-game:hover .icon { transform: scale(1.12) translateY(-2px); }
+.card-game .name { font-size: 15.5px; font-weight: 800; }
+.card-game .desc { font-size: 11.5px; color: var(--text-secondary); line-height: 1.4; }
+.card-game .play {
+  margin-top: 5px;
   font-size: 12px;
-  color: var(--text-secondary);
-  line-height: 1.4;
-}
-.game-card .card-badge {
-  display: inline-block;
-  font-size: 10px;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  padding: 3px 10px;
-  border-radius: var(--radius-pill);
-  margin-top: 4px;
-}
-.game-card .card-play {
-  margin-top: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  padding: 8px 20px;
+  padding: 7px 18px;
   border-radius: var(--radius-pill);
   background: rgba(255,255,255,0.06);
-  transition: background 0.2s ease;
+  transition: background var(--dur-mid) var(--ease);
 }
-.game-card:hover .card-play {
-  background: rgba(99,102,241,0.2);
+.card-game:hover .play { background: color-mix(in srgb, var(--hue) 24%, transparent); }
+/* Personal history on the card — your own record, not a fabricated stat. */
+.card-game .mine {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-faint);
+  margin-top: 2px;
 }
-/* Per-game identities — each card lights up in its own neon on hover. */
-.game-card.crash::before { background: radial-gradient(ellipse 90% 60% at 50% 0%, rgba(168,85,247,0.20), transparent 70%); }
-.game-card.crash .card-badge { background: rgba(168,85,247,0.22); color: #c4a8ff; }
-.game-card.crash:hover { border-color: rgba(168,85,247,0.55); box-shadow: 0 22px 50px rgba(168,85,247,0.30); }
 
-.game-card.mines::before { background: radial-gradient(ellipse 90% 60% at 50% 0%, rgba(34,211,238,0.18), transparent 70%); }
-.game-card.mines .card-badge { background: rgba(34,211,238,0.22); color: #67e8f9; }
-.game-card.mines:hover { border-color: rgba(34,211,238,0.55); box-shadow: 0 22px 50px rgba(34,211,238,0.28); }
+/* ---- 7. Live wins ticker ---- */
+.wins-strip { display: flex; flex-direction: column; gap: 8px; }
 
-.game-card.plinko::before { background: radial-gradient(ellipse 90% 60% at 50% 0%, rgba(244,114,208,0.18), transparent 70%); }
-.game-card.plinko .card-badge { background: rgba(244,114,208,0.22); color: #f9a8e0; }
-.game-card.plinko:hover { border-color: rgba(244,114,208,0.55); box-shadow: 0 22px 50px rgba(244,114,208,0.28); }
-
-.game-card.wheel::before { background: radial-gradient(ellipse 90% 60% at 50% 0%, rgba(255,210,74,0.18), transparent 70%); }
-.game-card.wheel .card-badge { background: rgba(255,210,74,0.22); color: #ffd24a; }
-.game-card.wheel:hover { border-color: rgba(255,210,74,0.55); box-shadow: 0 22px 50px rgba(255,210,74,0.28); }
-
-.game-card.geniesgold::before { background: radial-gradient(ellipse 90% 60% at 50% 0%, rgba(217,70,239,0.18), transparent 70%); }
-.game-card.geniesgold .card-badge { background: rgba(217,70,239,0.22); color: #ecaffb; }
-.game-card.geniesgold:hover { border-color: rgba(217,70,239,0.55); box-shadow: 0 22px 50px rgba(217,70,239,0.28); }
-.lobby-user {
+/* ---- 8. Leaderboard ---- */
+.board-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 4px;
+  gap: 12px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--line);
+  transition: background var(--dur-fast) var(--ease);
 }
-.lobby-user-avatar {
-  width: 32px; height: 32px;
-  border-radius: 50%;
-  background: var(--bg-card);
-  border: 1.5px solid rgba(255,255,255,0.08);
-  overflow: hidden;
+.board-row:last-child { border-bottom: none; }
+.board-row:hover { background: rgba(255,255,255,0.025); }
+.board-row.is-me { background: rgba(99,102,241,0.11); }
+.board-rank {
+  width: 26px;
+  flex-shrink: 0;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text-faint);
+}
+.board-row.r1 .board-rank { color: var(--brand-gold-500); }
+.board-row.r2 .board-rank { color: #d4d4d8; }
+.board-row.r3 .board-rank { color: var(--brand-gold-700); }
+.board-id { flex: 1; min-width: 0; }
+.board-name { font-size: 13px; font-weight: 700; }
+.board-name .you { font-size: 10px; color: var(--brand-indigo-500); margin-left: 6px; }
+.board-title { font-size: 10px; color: var(--text-faint); }
+.board-tokens {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--brand-gold-500);
   flex-shrink: 0;
 }
-.lobby-user-avatar img {
-  width: 100%; height: 100%;
-  object-fit: cover;
-}
-.lobby-user-name {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-.lobby-user-role {
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  padding: 1px 6px;
-  border-radius: var(--radius-pill);
-  background: rgba(99,102,241,0.15);
-  color: #a78bfa;
-}
-.signout-link {
-  color: var(--text-secondary);
-  font-size: 12px;
-  cursor: pointer;
-  text-decoration: none;
-  margin-left: 8px;
-}
-.signout-link:hover {
-  color: var(--accent-red);
-}
+.board-empty { padding: 22px; text-align: center; color: var(--text-faint); font-size: 13px; }
 
+/* ---- 9. Session panel ---- */
+.session-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 </style>
 </head>
 <body>
-<div class="lobby-bg"></div>
-<div class="top-bar">
-  <div class="balance-wrap">
-    <span class="balance-label">Bankroll</span>
-    <span class="balance-value" data-value="{{ tokens }}">${{ tokens }}</span>
-  </div>
-  <div class="stats-wrap">
-    <span class="stat">&nbsp;<span class="stat-streak">{{ stats.streak }}</span></span>
-    <span class="stat">W<span class="stat-wins">{{ stats.wins }}</span></span>
-    <span class="stat">L<span class="stat-losses">{{ stats.losses }}</span></span>
-    <span class="signout-link" onclick="fetch('/api/logout',{method:'POST',credentials:'same-origin'}).then(function(){window.location.href='/login'})">Sign out</span>
-  </div>
-</div>
+<div class="ds-backdrop" aria-hidden="true"></div>
 
-<div class="lobby-header">
-  <div class="lobby-user">
-    <div class="lobby-user-avatar">
-      <img src="/api/user/profile_image/user?t={{ user.avatar_ts or 0 }}" alt="" onerror="this.style.display='none'">
+<!-- 1. HUD -->
+<div class="hud">
+  <div class="hud-left">
+    <div class="balance-wrap">
+      <span class="balance-label">Bankroll</span>
+      <span class="balance-value" data-value="{{ tokens }}">${{ tokens }}</span>
     </div>
-    <span class="lobby-user-name">{{ user.name or user.username }}</span>
-    {% if user.role == 'admin' %}<span class="lobby-user-role">Admin</span>{% endif %}
+    <div class="hud-level" title="Your rank">
+      <span class="hud-level-badge">{{ level.level }}</span>
+      <span class="hud-level-meta">
+        <span class="hud-level-title">{{ level.title }}</span>
+        <span class="hud-xp-track"><span class="hud-xp-fill"></span></span>
+      </span>
+    </div>
   </div>
-  <h1>&#9670; NEON CASINO &#9670;</h1>
-  <p>Choose your game</p>
+  <div class="hud-right">
+    <span class="hud-session">
+      <span class="ds-faint">Session</span>
+      <span class="hud-session-value">$0</span>
+    </span>
+    <div class="stats-wrap">
+      <span class="stat" title="Win streak">&#128293;<span class="stat-streak">{{ stats.streak }}</span></span>
+      <span class="stat" title="Wins"><span class="stat-label">W</span><span class="stat-wins">{{ stats.wins }}</span></span>
+      <span class="stat" title="Losses"><span class="stat-label">L</span><span class="stat-losses">{{ stats.losses }}</span></span>
+    </div>
+    {% if user.role == 'admin' %}<a class="hud-link" href="/admincontrols">Admin</a>{% endif %}
+    <span class="hud-link" id="signOut">Sign out</span>
+  </div>
 </div>
 
-<div class="lobby-grid">
-  <a href="/game/crash" class="game-card crash">
-    <div class="card-icon">&#128640;</div>
-    <div class="card-name">Aether Crash</div>
-    <div class="card-desc">Ride the multiplier. Cash out before the crash.</div>
-    <span class="card-badge">High Risk</span>
-    <div class="card-play">&#9654; Play Now</div>
+<div class="lobby-shell">
+
+  <!-- 2. Welcome -->
+  <div class="welcome ds-rise">
+    <div class="ds-avatar ds-avatar--lg">
+      {{ (user.name or user.username)[0] }}
+      {% if user.avatar_ts %}
+      <img src="/api/user/profile_image/user?t={{ user.avatar_ts }}" alt="" onerror="this.remove()">
+      {% endif %}
+    </div>
+    <div class="welcome-text">
+      <div class="welcome-hi">Welcome back, <span class="name">{{ user.name or user.username }}</span></div>
+      <div class="welcome-sub" id="welcomeSub">Level {{ level.level }} · {{ level.title }}</div>
+    </div>
+    <div class="welcome-rank">
+      {% if user.role == 'admin' %}<span class="ds-badge ds-badge--accent">Admin</span>{% endif %}
+      <span class="ds-badge ds-badge--gold" id="rankBadge">{{ level.title }}</span>
+    </div>
+  </div>
+
+  <!-- 3. Daily bonus -->
+  <div class="bonus ds-rise ds-rise-1" id="bonus" style="display:none">
+    <div class="bonus-icon">&#127873;</div>
+    <div class="bonus-text">
+      <div class="bonus-title" id="bonusTitle">Daily bonus ready</div>
+      <div class="bonus-sub" id="bonusSub">Free chips, on the house.</div>
+    </div>
+    <button class="ds-btn ds-btn--primary ds-btn--urge" id="bonusBtn">Claim</button>
+  </div>
+
+  <!-- 4. Featured flagship -->
+  <a href="/game/geniesgold" class="featured ds-rise ds-rise-2">
+    <div class="featured-top">
+      <span class="ds-badge ds-badge--gold">&#11088; Featured</span>
+      <span class="ds-live"><span class="ds-live-dot"></span> Live jackpots</span>
+    </div>
+    <div class="featured-body">
+      <div class="featured-emoji">&#129502;</div>
+      <div class="featured-main">
+        <div class="featured-name">Genie's Gold</div>
+        <div class="featured-desc">5 reels · 20 paylines · free spins · four progressive jackpots that grow with every spin on the floor.</div>
+        <div class="jackpot-strip">
+          <div class="jp-cell grand"><span class="lbl">Grand</span><span class="val" id="jpGrand">—</span></div>
+          <div class="jp-cell"><span class="lbl">Major</span><span class="val" id="jpMajor">—</span></div>
+          <div class="jp-cell"><span class="lbl">Minor</span><span class="val" id="jpMinor">—</span></div>
+          <div class="jp-cell"><span class="lbl">Mini</span><span class="val" id="jpMini">—</span></div>
+        </div>
+        <div class="featured-cta">&#9654; Play Genie's Gold</div>
+      </div>
+    </div>
   </a>
 
-  <a href="/game/mines" class="game-card mines">
-    <div class="card-icon">&#9878;&#65039;</div>
-    <div class="card-name">Gem Mines</div>
-    <div class="card-desc">Reveal gems, dodge bombs. One wrong tile ends it.</div>
-    <span class="card-badge">Medium Risk</span>
-    <div class="card-play">&#9654; Play Now</div>
-  </a>
+  <!-- 5. Quests -->
+  <div class="ds-section-label ds-rise ds-rise-3">Today's quests</div>
+  <div class="quests ds-rise ds-rise-3" id="quests"></div>
 
-  <a href="/game/plinko" class="game-card plinko">
-    <div class="card-icon">&#128302;</div>
-    <div class="card-name">Crystal Plinko</div>
-    <div class="card-desc">Drop a crystal through 12 rows of pegs. Physics decides.</div>
-    <span class="card-badge">Low Risk</span>
-    <div class="card-play">&#9654; Play Now</div>
-  </a>
+  <!-- 6. Game grid -->
+  <div class="ds-section-label ds-rise ds-rise-4">All games</div>
+  <div class="grid ds-rise ds-rise-4">
+    {% set games = [
+      ('crash','&#128640;','Aether Crash','Ride the multiplier. Cash out before it explodes.','High volatility','var(--game-crash)'),
+      ('mines','&#128142;','Gem Mines','Reveal gems, dodge bombs. Bank it whenever you like.','You control risk','var(--game-mines)'),
+      ('plinko','&#128302;','Crystal Plinko','Drop a crystal through twelve rows and let physics decide.','Low volatility','var(--game-plinko)'),
+      ('wheel','&#127905;','Fortune Wheel','One spin, one multiplier. The simplest bet on the floor.','Medium volatility','var(--game-wheel)')
+    ] %}
+    {% for key, icon, name, desc, badge, hue in games %}
+    {% set gs = game_stats.get(key) %}
+    <a href="/game/{{ key }}" class="card-game" style="--hue: {{ hue }}">
+      <span class="icon">{{ icon | safe }}</span>
+      <span class="name">{{ name }}</span>
+      <span class="desc">{{ desc }}</span>
+      <span class="ds-badge ds-badge--neutral">{{ badge }}</span>
+      {% if gs and gs.plays %}
+      <span class="mine">{{ gs.plays }} plays · best ${{ '{:,}'.format(gs.best or 0) }}</span>
+      {% endif %}
+      <span class="play">&#9654; Play</span>
+    </a>
+    {% endfor %}
+  </div>
 
-  <a href="/game/wheel" class="game-card wheel">
-    <div class="card-icon">&#127920;</div>
-    <div class="card-name">Fortune Wheel</div>
-    <div class="card-desc">Spin the wheel. Watch it land. Collect your prize.</div>
-    <span class="card-badge">Medium Risk</span>
-    <div class="card-play">&#9654; Play Now</div>
-  </a>
+  <!-- 7. Live wins (real settled bets) -->
+  <div class="ds-ticker ds-rise ds-rise-5" id="winsTicker" style="display:none">
+    <span class="ds-ticker-label"><span class="ds-live-dot"></span> Live wins</span>
+    <span class="ds-ticker-viewport" id="winsViewport"></span>
+  </div>
 
-  <a href="/game/geniesgold" class="game-card geniesgold">
-    <div class="card-icon">&#129668;</div>
-    <div class="card-name">Genie's Gold</div>
-    <div class="card-desc">5-reel slots. Free spins. Progressive jackpots. The genie grants wishes.</div>
-    <span class="card-badge">High Risk</span>
-    <div class="card-play">&#9654; Play Now</div>
-  </a>
+  <!-- 8. Leaderboard -->
+  <div class="ds-panel ds-rise ds-rise-5">
+    <div class="ds-panel-head">
+      <h3>&#127942; Top Players</h3>
+      <span class="ds-live"><span class="ds-live-dot"></span><span id="boardOnline">—</span> online</span>
+    </div>
+    <div id="boardRows"><div class="board-empty">Loading standings…</div></div>
+    <div class="ds-panel-foot" id="boardFoot"></div>
+  </div>
+
+  <!-- 9. Session -->
+  <div class="ds-panel ds-rise ds-rise-5">
+    <div class="ds-panel-head">
+      <h3>This session</h3>
+      <span class="ds-faint" style="font-size:11px">Since you signed in</span>
+    </div>
+    <div class="ds-panel-body">
+      <div class="session-grid">
+        <div class="ds-stat">
+          <span class="ds-stat-label">Net result</span>
+          <span class="ds-stat-value hud-session-value">$0</span>
+        </div>
+        <div class="ds-stat">
+          <span class="ds-stat-label">Rounds</span>
+          <span class="ds-stat-value hud-session-rounds">0</span>
+        </div>
+        <div class="ds-stat">
+          <span class="ds-stat-label">Time</span>
+          <span class="ds-stat-value hud-session-time">0s</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
 </div>
 
 <div id="game-over-overlay">
-  <h2>BANKRUPT</h2>
-  <p>Your chips have run out. Start a new session?</p>
-  <button class="btn btn-gold btn-lg" onclick="CasinoEngine.API.resetTokens().then(function(r){if(r.ok){CasinoEngine.GameState.setFromData(r);document.getElementById('game-over-overlay').classList.remove('active')}});">Play Again</button>
+  <h2>OUT OF CHIPS</h2>
+  <p>Your bankroll is empty. Reset to a fresh {{ '{:,}'.format(min_bet * 200) }}-chip stack and start a new session?</p>
+  <button class="ds-btn ds-btn--primary ds-btn--lg" id="resetBtn">Start a new session</button>
 </div>
-
 
 <script>
 window.__APP__ = {
   user: {{ user | tojson }},
   tokens: {{ tokens }},
   stats: {{ stats | tojson }},
+  level: {{ level | tojson }},
   game: "lobby",
   min_bet: {{ min_bet }}
 };
+
 (function() {
   'use strict';
-  CasinoEngine.GameState.setFromData(window.__APP__);
+  const CE = window.CasinoEngine;
+  const GS = CE.GameState;
+  const API = CE.API;
+  const money = CE.money;
+
+  GS.setFromData(window.__APP__);
+  CE.Hud.start();
+
+  document.getElementById('signOut').addEventListener('click', function() {
+    API.logout().then(function() { window.location.href = '/login'; });
+  });
+  document.getElementById('resetBtn').addEventListener('click', function() {
+    API.resetTokens().then(function(r) {
+      if (r.ok) {
+        GS.setFromData(r);
+        document.getElementById('game-over-overlay').classList.remove('active');
+        CE.Toast.gold('Fresh stack', money(r.tokens));
+      }
+    });
+  });
+
+  // ---------------- 3. Daily bonus ----------------
+  const bonusEl = document.getElementById('bonus');
+  const bonusBtn = document.getElementById('bonusBtn');
+  const bonusTitle = document.getElementById('bonusTitle');
+  const bonusSub = document.getElementById('bonusSub');
+
+  function renderBonus(b) {
+    if (!b) return;
+    bonusEl.style.display = 'flex';
+    const streakNote = b.streak > 1
+      ? ' <span class="ds-badge ds-badge--gold">&#128293; ' + b.streak + '-day streak</span>' : '';
+    if (b.available) {
+      bonusEl.classList.remove('is-claimed');
+      bonusTitle.textContent = 'Daily bonus ready';
+      bonusSub.innerHTML = 'Claim <b>' + money(b.amount) + '</b> free chips, on the house.' + streakNote;
+      bonusBtn.textContent = 'Claim ' + money(b.amount);
+      bonusBtn.disabled = false;
+      bonusBtn.classList.add('ds-btn--urge');
+    } else {
+      bonusEl.classList.add('is-claimed');
+      bonusTitle.textContent = 'Bonus claimed today';
+      bonusSub.innerHTML = 'Come back tomorrow — the streak bonus grows.' + streakNote;
+      bonusBtn.textContent = 'Claimed';
+      bonusBtn.disabled = true;
+      bonusBtn.classList.remove('ds-btn--urge');
+    }
+  }
+
+  bonusBtn.addEventListener('click', function() {
+    if (bonusBtn.disabled) return;
+    bonusBtn.disabled = true;
+    API.claimBonus().then(function(d) {
+      if (d.ok) {
+        GS.setBalance(d.tokens);
+        CE.celebrate(4, ['#ffd24a', '#ffe27a', '#f5a524']);
+        CE.Toast.gold('Daily bonus claimed', '+' + money(d.amount));
+        renderBonus(d.bonus);
+        loadProgression();
+      } else {
+        renderBonus(d.bonus);
+      }
+    });
+  });
+
+  // ---------------- 5. Quests ----------------
+  const questsEl = document.getElementById('quests');
+
+  function renderQuests(q) {
+    if (!q || !q.quests) return;
+    questsEl.innerHTML = q.quests.map(function(x) {
+      const cls = x.claimed ? 'is-done' : x.complete ? 'is-ready' : '';
+      const action = x.claimed
+        ? '<span class="ds-badge ds-badge--neutral">Claimed</span>'
+        : x.complete
+          ? '<button class="ds-btn ds-btn--positive ds-btn--sm ds-btn--urge-positive" data-quest="' + x.id + '">Claim ' + money(x.reward) + '</button>'
+          : '<span class="quest-count">' + x.progress + ' / ' + x.target + '</span>';
+      const pct = Math.round(x.pct * 100);
+      return '' +
+        '<div class="quest ' + cls + '">' +
+          '<div class="quest-head">' +
+            '<span class="quest-icon">' + x.icon + '</span>' +
+            '<span class="quest-label">' + CE.escapeHtml(x.label) + '</span>' +
+            '<span class="quest-reward">' + money(x.reward) + '</span>' +
+          '</div>' +
+          '<div class="ds-meter ds-meter--slim"><div class="ds-meter-track">' +
+            '<div class="ds-meter-fill' + (x.complete ? ' ds-meter-fill--positive' : '') + '" style="width:' + pct + '%"></div>' +
+          '</div></div>' +
+          '<div class="quest-foot">' + action + '</div>' +
+        '</div>';
+    }).join('');
+
+    questsEl.querySelectorAll('[data-quest]').forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        const id = this.dataset.quest;
+        this.disabled = true;
+        API.claimQuest(id).then(function(d) {
+          if (d.ok) {
+            GS.setBalance(d.tokens);
+            CE.celebrate(5, ['#2ee06a', '#ffd24a', '#4ef08a']);
+            CE.Toast.win('Quest complete', '+' + money(d.reward));
+          }
+          if (d.quests) renderQuests(d.quests);
+        });
+      });
+    });
+  }
+
+  // ---------------- Progression (level, quests, bonus, session) ----------------
+  function loadProgression() {
+    API.progression().then(function(d) {
+      if (!d.ok) return;
+      if (d.level) {
+        GS.setLevel(d.level);
+        const sub = document.getElementById('welcomeSub');
+        const badge = document.getElementById('rankBadge');
+        if (sub) sub.textContent = 'Level ' + d.level.level + ' · ' + d.level.title +
+          ' · ' + (d.level.level_need - d.level.into_level).toLocaleString() + ' XP to next';
+        if (badge) badge.textContent = d.level.title;
+      }
+      if (d.quests) renderQuests(d.quests);
+      if (d.bonus) renderBonus(d.bonus);
+      if (d.session) CE.Hud.renderSession(d.session);
+    });
+  }
+  loadProgression();
+
+  // ---------------- 4. Live jackpot pools ----------------
+  function loadJackpots() {
+    API.jackpots().then(function(d) {
+      if (!d.ok || !d.pools) return;
+      const map = { jpGrand: 'grand', jpMajor: 'major', jpMinor: 'minor', jpMini: 'mini' };
+      Object.keys(map).forEach(function(id) {
+        const el = document.getElementById(id);
+        if (el) el.textContent = money(d.pools[map[id]] || 0);
+      });
+    });
+  }
+  loadJackpots();
+  setInterval(loadJackpots, 15000);
+
+  // ---------------- 7. Live wins ticker ----------------
+  const tickerEl = document.getElementById('winsTicker');
+  const viewport = document.getElementById('winsViewport');
+  let winsList = [];
+  let winsIdx = 0;
+
+  function renderWinSlide() {
+    if (!winsList.length) return;
+    const w = winsList[winsIdx % winsList.length];
+    const prev = viewport.querySelector('.ds-ticker-item.is-active');
+    if (prev) {
+      prev.classList.remove('is-active');
+      prev.classList.add('is-out');
+      setTimeout(function() { if (prev.parentNode) prev.remove(); }, 260);
+    }
+    const item = document.createElement('span');
+    item.className = 'ds-ticker-item';
+    const tag = w.kind === 'jackpot' ? '&#127881; JACKPOT ' : '';
+    item.innerHTML = tag +
+      '<span class="ds-ticker-name">' + CE.escapeHtml(w.name) + '</span>' +
+      '<span class="ds-ticker-game">on ' + CE.escapeHtml(w.game) + '</span>' +
+      '<span class="ds-ticker-amt">' + money(w.payout) + '</span>';
+    viewport.appendChild(item);
+    requestAnimationFrame(function() { item.classList.add('is-active'); });
+    winsIdx++;
+  }
+
+  function loadWins() {
+    API.recentWins().then(function(d) {
+      if (!d.ok || !d.wins || !d.wins.length) { tickerEl.style.display = 'none'; return; }
+      winsList = d.wins;
+      tickerEl.style.display = 'flex';
+      if (!viewport.querySelector('.ds-ticker-item')) renderWinSlide();
+    });
+  }
+  loadWins();
+  setInterval(loadWins, 20000);
+  setInterval(function() { if (winsList.length > 1) renderWinSlide(); }, 4000);
+
+  // ---------------- 8. Leaderboard ----------------
+  const boardRows = document.getElementById('boardRows');
+  const boardOnline = document.getElementById('boardOnline');
+  const boardFoot = document.getElementById('boardFoot');
+
+  function renderBoard(d) {
+    boardOnline.textContent = d.active_now;
+    if (!d.leaderboard || !d.leaderboard.length) {
+      boardRows.innerHTML = '<div class="board-empty">No players yet — you could be #1.</div>';
+      return;
+    }
+    boardRows.innerHTML = d.leaderboard.map(function(p) {
+      const cls = (p.username === d.me ? ' is-me' : '') + (p.rank <= 3 ? ' r' + p.rank : '');
+      const pip = p.active ? '<span class="ds-avatar-pip"></span>' : '';
+      const you = p.username === d.me ? '<span class="you">you</span>' : '';
+      // Only request a photo for players who actually have one; everyone
+      // else simply shows their initial, with no wasted 404.
+      const photo = p.avatar_ts
+        ? '<img src="/api/user/avatar/' + encodeURIComponent(p.username) +
+          '?t=' + p.avatar_ts + '" alt="" onerror="this.remove()">'
+        : '';
+      return '' +
+        '<div class="board-row' + cls + '">' +
+          '<div class="board-rank">' + p.rank + '</div>' +
+          '<div class="ds-avatar ds-avatar--sm">' + CE.escapeHtml((p.name || '?').charAt(0)) + photo + pip +
+          '</div>' +
+          '<div class="board-id">' +
+            '<div class="board-name">' + CE.escapeHtml(p.name) + you + '</div>' +
+            '<div class="board-title">Lv ' + p.level + ' · ' + CE.escapeHtml(p.title) + '</div>' +
+          '</div>' +
+          '<div class="board-tokens">' + money(p.tokens) + '</div>' +
+        '</div>';
+    }).join('');
+
+    // The gap to the player directly above is the most actionable number here.
+    const mine = d.leaderboard.find(function(p) { return p.username === d.me; });
+    if (mine && mine.rank > 1) {
+      const above = d.leaderboard.find(function(p) { return p.rank === mine.rank - 1; });
+      if (above) {
+        boardFoot.innerHTML = '<b>' + money(above.tokens - mine.tokens) +
+          '</b> behind ' + CE.escapeHtml(above.name) + ' — one good run.';
+        return;
+      }
+    }
+    if (mine && mine.rank === 1) {
+      boardFoot.innerHTML = 'You hold <b>#1</b> of ' + d.total_players + '. Defend it.';
+    } else if (d.my_rank) {
+      boardFoot.innerHTML = 'You\'re <b>#' + d.my_rank + '</b> of ' + d.total_players + '.';
+    } else {
+      boardFoot.innerHTML = '<b>' + d.total_players + '</b> players on the floor.';
+    }
+  }
+
+  function loadBoard() {
+    API.leaderboard().then(function(d) { if (d.ok) renderBoard(d); });
+  }
+  loadBoard();
+  setInterval(loadBoard, 25000);
+
+  GS.checkGameOver();
 })();
 </script>
 </body>

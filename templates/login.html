@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Neon Casino · Sign in</title>
+<title>Neon Casino &middot; Sign in</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/design-system.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/casino.css') }}">
 </head>
 <body class="mode-signin">
@@ -11,7 +12,7 @@
 <div class="casino-bg" aria-hidden="true"></div>
 
 <div class="login-frame">
-    <div class="window login-window">
+    <div class="window login-window ds-rise">
         <div class="window-title">
             <span class="ico"></span>
             <span class="label">&#9670; Neon Casino</span>
@@ -22,77 +23,155 @@
             </div>
         </div>
 
-        <div class="login-body">
-            <div class="login-header">
-                <span class="login-mode-tag" id="login-mode-tag">Returning</span>
-                <h1 id="login-headline">Welcome back to the tables.</h1>
-                <p id="login-subhead">Sign in to play, or create a new account.</p>
+        <div class="login-split">
+
+            <!-- ---------- LEFT: the pitch ----------
+                 Answers "why bother" before asking for a single keystroke:
+                 what you get, who else is here, and what's on the table. -->
+            <aside class="login-pitch">
+                <div>
+                    <div class="login-brand">&#9670; NEON CASINO</div>
+                    <p class="login-tagline">
+                        Five games, one bankroll, zero real money.
+                        <strong>Start with {{ '{:,}'.format(starting_tokens) }} free chips</strong>
+                        and see how far you can run them.
+                    </p>
+                </div>
+
+                <div class="login-jackpot">
+                    <div>
+                        <div class="login-jackpot-label">Grand jackpot</div>
+                        <div class="ds-live" style="margin-top:4px">
+                            <span class="ds-live-dot"></span> Live now
+                        </div>
+                    </div>
+                    <div class="login-jackpot-value" id="pitchJackpot">$5,000</div>
+                </div>
+
+                <div class="login-proof">
+                    <div class="ds-stat">
+                        <span class="ds-stat-label">Players</span>
+                        <span class="ds-stat-value" id="pitchPlayers">—</span>
+                    </div>
+                    <div class="ds-stat">
+                        <span class="ds-stat-label">Online</span>
+                        <span class="ds-stat-value ds-stat-value--up" id="pitchOnline">—</span>
+                    </div>
+                    <div class="ds-stat">
+                        <span class="ds-stat-label">Games</span>
+                        <span class="ds-stat-value ds-stat-value--gold">5</span>
+                    </div>
+                </div>
+
+                <div class="login-perks">
+                    <div class="login-perk"><span class="tick">&#10003;</span>
+                        <span><b>Free chips daily</b> — a bonus every day you come back, with a streak kicker.</span></div>
+                    <div class="login-perk"><span class="tick">&#10003;</span>
+                        <span><b>Four progressive jackpots</b> on Genie's Gold that grow with every spin.</span></div>
+                    <div class="login-perk"><span class="tick">&#10003;</span>
+                        <span><b>Ranks, quests and loyalty tiers</b> that pay out as you play.</span></div>
+                    <div class="login-perk"><span class="tick">&#10003;</span>
+                        <span><b>Runs on your own machine.</b> No deposits, no card, no catch.</span></div>
+                </div>
+            </aside>
+
+            <!-- ---------- RIGHT: the form (the conversion target) ---------- -->
+            <div class="login-body">
+                <div class="login-header">
+                    <span class="login-mode-tag" id="login-mode-tag">Returning</span>
+                    <h1 id="login-headline">Welcome back to the tables.</h1>
+                    <p id="login-subhead">Sign in to play, or create a new account.</p>
+                </div>
+
+                <div class="tabs" role="tablist">
+                    <div class="tab active" data-tab="signin" role="tab">Sign in</div>
+                    <div class="tab" data-tab="signup" role="tab">Create account</div>
+                </div>
+
+                <div id="msg-error" class="error" style="display:none;"></div>
+                <div id="msg-notice" class="notice" style="display:none;"></div>
+
+                <!-- SIGN IN -->
+                <form id="form-signin" autocomplete="on">
+                    <label class="field" for="signin-id">Username or Email</label>
+                    <input id="signin-id" type="text" name="identifier" required autocomplete="username">
+
+                    <label class="field" for="signin-pw">Password</label>
+                    <input id="signin-pw" type="password" name="password" required autocomplete="current-password">
+
+                    <div class="form-actions">
+                        <button type="submit" class="btn primary">Sign in &amp; play</button>
+                    </div>
+                </form>
+
+                <!-- SIGN UP — single step, seven fields -->
+                <form id="form-signup" autocomplete="on" style="display:none;">
+                    <div class="two-col">
+                        <div>
+                            <label class="field" for="su-username">Username</label>
+                            <input id="su-username" type="text" name="username" required autocomplete="username">
+                        </div>
+                        <div>
+                            <label class="field" for="su-username2">Confirm username</label>
+                            <input id="su-username2" type="text" name="username2" required autocomplete="off">
+                        </div>
+                        <div>
+                            <label class="field" for="su-name">Your name</label>
+                            <input id="su-name" type="text" name="name" required autocomplete="given-name">
+                        </div>
+                        <div>
+                            <label class="field" for="su-email">Email</label>
+                            <input id="su-email" type="email" name="email" required autocomplete="email">
+                        </div>
+                        <div>
+                            <label class="field" for="su-pw">Password</label>
+                            <input id="su-pw" type="password" name="password" required autocomplete="new-password">
+                        </div>
+                        <div>
+                            <label class="field" for="su-pw2">Confirm password</label>
+                            <input id="su-pw2" type="password" name="password2" required autocomplete="new-password">
+                        </div>
+                        <div>
+                            <label class="field" for="su-zip">Zip code</label>
+                            <input id="su-zip" type="text" name="zip_code" required autocomplete="postal-code" pattern="\d{5}(-\d{4})?">
+                        </div>
+                    </div>
+
+                    <div class="form-actions">
+                        <button type="submit" class="btn primary">
+                            Create account &amp; claim {{ '{:,}'.format(starting_tokens) }} chips
+                        </button>
+                    </div>
+                </form>
+
+                <p class="login-fineprint">
+                    Play-money simulator. Chips have no cash value and cannot be bought or withdrawn.
+                </p>
             </div>
-
-            <div class="tabs" role="tablist">
-                <div class="tab active" data-tab="signin" role="tab">Sign in</div>
-                <div class="tab" data-tab="signup" role="tab">Create account</div>
-            </div>
-
-            <div id="msg-error" class="error" style="display:none;"></div>
-            <div id="msg-notice" class="notice" style="display:none;"></div>
-
-            <!-- SIGN IN -->
-            <form id="form-signin" autocomplete="on">
-                <label class="field" for="signin-id">Username or Email</label>
-                <input id="signin-id" type="text" name="identifier" required autocomplete="username">
-
-                <label class="field" for="signin-pw">Password</label>
-                <input id="signin-pw" type="password" name="password" required autocomplete="current-password">
-
-                <div class="form-actions">
-                    <button type="submit" class="btn primary">Sign in</button>
-                </div>
-            </form>
-
-            <!-- SIGN UP — single-step -->
-            <form id="form-signup" autocomplete="on" style="display:none;">
-                <div class="two-col">
-                    <div>
-                        <label class="field" for="su-username">Username</label>
-                        <input id="su-username" type="text" name="username" required autocomplete="username">
-                    </div>
-                    <div>
-                        <label class="field" for="su-username2">Confirm username</label>
-                        <input id="su-username2" type="text" name="username2" required autocomplete="off">
-                    </div>
-                    <div>
-                        <label class="field" for="su-name">Your name</label>
-                        <input id="su-name" type="text" name="name" required autocomplete="given-name">
-                    </div>
-                    <div>
-                        <label class="field" for="su-email">Email</label>
-                        <input id="su-email" type="email" name="email" required autocomplete="email">
-                    </div>
-                    <div>
-                        <label class="field" for="su-pw">Password</label>
-                        <input id="su-pw" type="password" name="password" required autocomplete="new-password">
-                    </div>
-                    <div>
-                        <label class="field" for="su-pw2">Confirm password</label>
-                        <input id="su-pw2" type="password" name="password2" required autocomplete="new-password">
-                    </div>
-                    <div>
-                        <label class="field" for="su-zip">Zip code</label>
-                        <input id="su-zip" type="text" name="zip_code" required autocomplete="postal-code" pattern="\d{5}(-\d{4})?">
-                    </div>
-                </div>
-
-                <div class="form-actions">
-                    <button type="submit" class="btn primary">Create account</button>
-                </div>
-            </form>
-
 
         </div>
     </div>
 </div>
 
 <script src="{{ url_for('static', filename='js/login.js') }}"></script>
+<script>
+/* Real floor stats for the pitch panel. If the call fails the panel simply
+   keeps its placeholder dashes — nothing here invents a number. */
+(function() {
+  fetch('/api/public_stats', { credentials: 'same-origin' })
+    .then(function(r) { return r.json(); })
+    .then(function(d) {
+      if (!d || !d.ok) return;
+      var set = function(id, val) {
+        var el = document.getElementById(id);
+        if (el) el.textContent = val;
+      };
+      set('pitchPlayers', d.players);
+      set('pitchOnline', d.active_now);
+      set('pitchJackpot', '$' + Number(d.grand_jackpot).toLocaleString('en-US'));
+    })
+    .catch(function() {});
+})();
+</script>
 </body>
 </html>

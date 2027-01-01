@@ -1,0 +1,15 @@
+{% macro icon(name, cls='') %}<svg class="ic {{ cls }}" aria-hidden="true"><use href="/static/img/icons.svg#{{ name }}"/></svg>{% endmacro %}
+
+{% macro hud(back) %}
+<header class="hud">
+  {% if back %}<a class="pod round" href="/lobby" aria-label="Back to the lobby">{{ icon('back') }}</a>{% endif %}
+  <div class="pod balance" id="balance"><span class="sr">Balance</span>{{ icon('chip') }}<span class="odo" id="balance-n"></span></div>
+  <button class="pod lampy" id="lamp" aria-label="Genie's lamp">{{ icon('lamp') }}{{ icon('lamp') }}<span class="n" hidden></span></button>
+  <div class="pod streak" id="streak" hidden title="Wins in a row">{{ icon('flame') }}<b>0</b></div>
+  <span class="gap"></span>
+  <div class="pod tonight" id="tonight" title="Chips won minus chips bet since you signed in">Tonight <b>0</b></div>
+  <a class="pod rank" id="rank" href="/lobby#trophies" aria-label="Your rank"><i>1</i><small></small></a>
+  <button class="pod round" id="btn-sound" aria-label="Sound" aria-pressed="true">{{ icon('sound') }}</button>
+  <button class="pod round" id="btn-menu" aria-label="Settings">{{ icon('menu') }}</button>
+</header>
+{% endmacro %}
