@@ -1,8 +1,7 @@
 {% extends "games/_game.html" %}
-{% block world %}space{% endblock %}
+{% block backdrop %}<canvas id="sky" class="backdrop" data-shake role="img" aria-label="The rocket's flight"></canvas>{% endblock %}
 {% block stage %}
 <div class="flight">
-  <canvas id="sky" class="stage-fill" role="img" aria-label="The rocket's flight"></canvas>
   <ol class="points" id="points" aria-label="Where your last flights ended"></ol>
   <div class="mult" id="mult" aria-live="off"><b id="mult-n">1.00×</b><span id="zone"></span></div>
   <div class="auto-box" id="auto-box">

@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="/static/css/base.css">
 {% block head %}{% endblock %}
 </head>
-<body class="{% block kind %}{% endblock %}" data-world="{% block world %}city{% endblock %}">
+<body class="{% block kind %}{% endblock %}" style="{% block style %}{% endblock %}">
 <canvas id="scene" aria-hidden="true"></canvas>
 {% block body %}{% endblock %}
 <div id="notices" role="status" aria-live="polite"></div>

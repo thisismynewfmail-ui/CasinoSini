@@ -269,7 +269,7 @@ function addPoint(p) {
   while (points.children.length > 9) points.lastChild.remove();
 }
 
-start('space', { game: 'crash', onPress: () => (mode === 'flying' ? cashOut() : mode === 'idle' && launch()) });
+start(boot.world, { game: boot.game, onPress: () => (mode === 'flying' ? cashOut() : mode === 'idle' && launch()) });
 scene.fps = 60;
 boot.history.slice(-9).forEach(addPoint);
 setAuto(prefs.get('crash-auto') || null);

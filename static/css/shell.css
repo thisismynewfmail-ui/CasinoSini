@@ -45,7 +45,7 @@ body.game { position: fixed; inset: 0; height: 100dvh; overflow: clip; display: 
 .rail { display: grid; align-content: center; gap: 14px; padding: 0 20px; min-width: 0; }
 .rail .plate { padding: 16px; } .rail h3 { font-size: 15px; color: var(--muted); font-weight: 600; margin-bottom: 10px; }
 
-@media (max-width: 1180px) { .tonight { display: none; } .rank small { display: none; } .rank { padding-right: 5px; } .deck { gap: 12px; padding-inline: 14px; } .meter { min-width: 150px; } }
+@media (max-width: 1180px) { .tonight { display: none; } .rank small { display: none; } .rank { padding-right: 5px; } .deck { grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; padding-inline: 14px; } .meter { min-width: 0; } }
 @media (max-width: 900px) {
   :root { --hud: 58px; }
   .hud { padding: 7px 10px; gap: 7px; } .balance { font-size: 24px; padding: 0 12px; }

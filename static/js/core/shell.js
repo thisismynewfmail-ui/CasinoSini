@@ -4,7 +4,7 @@ import { $, $$, boot, el, icon, chips, fmt, clamp, esc, centre, prefs, calm, ran
 import { tween, wait, sleep, ease, onFrame } from './loop.js';
 import { sound } from './audio.js';
 import * as fx from './fx.js';
-import { scene, setScene, pulse } from './scene.js';
+import { scene, setScene, loadWorld, pulse } from './scene.js';
 import { get, post } from './api.js';
 
 // ---------------------------------------------------------------------------
@@ -413,7 +413,7 @@ export function refused(r) {
 
 export function start(world, { onPress, game } = {}) {
   setScene(world);
-  sound.score.play(world);
+  loadWorld(world).then(w => sound.score.play(w.music));
   if (boot.state) hud.init(boot.state);
   if (game) { bet.init(game, boot.min_bet); go.init(onPress); }
   document.addEventListener('pointerover', e => { const b = e.target.closest?.('button, .btn, .go, a.pod'); if (b && !b.contains(e.relatedTarget)) sound.hover(); });

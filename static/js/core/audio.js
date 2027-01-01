@@ -249,21 +249,13 @@ class Sound {
 // ---------------------------------------------------------------------------
 // Score
 // ---------------------------------------------------------------------------
-// Each theme: tempo, home note, chords (semitones from home), a 16-step pluck
-// pattern (chord tones, "." rests), a bass pattern and a percussion feel.
-
-const THEMES = {
-  city: { bpm: 84, root: 45, chords: [[0, 7, 12, 15, 19], [-4, 3, 8, 12, 15], [-9, 3, 7, 10, 15], [-2, 5, 10, 14, 17]], pluck: '0.2.3.1.4.2.3.1.', bass: '0...0..0..0.0...', drums: 'synth', voice: 'triangle' },
-  palace: { bpm: 92, root: 40, chords: [[0, 7, 12, 16, 19], [1, 8, 13, 17, 20], [0, 7, 12, 16, 19], [-2, 5, 10, 13, 17]], pluck: '4..32.1.3..21.0.', bass: '0..0..0.0..0....', drums: 'hand', voice: 'sawtooth' },
-  space: { bpm: 108, root: 38, chords: [[0, 7, 12, 14, 19], [0, 7, 12, 15, 20], [-4, 3, 8, 12, 15], [-2, 5, 10, 14, 17]], pluck: '0123210321043212', bass: '0.0.0.0.0.0.0.0.', drums: null, voice: 'sawtooth' },
-  cave: { bpm: 72, root: 43, chords: [[0, 7, 14, 15, 22], [-4, 3, 10, 15, 19], [-5, 7, 10, 14, 17], [-7, 5, 9, 12, 19]], pluck: '4.....2...3...1.', bass: '0.......0.......', drums: 'drip', voice: 'sine' },
-  aurora: { bpm: 88, root: 47, chords: [[0, 7, 12, 16, 23], [-3, 4, 9, 16, 19], [-7, 5, 9, 12, 16], [-5, 2, 7, 14, 19]], pluck: '0.4.2.3.1.4.3.2.', bass: '0.....0.0.......', drums: null, voice: 'sine' },
-  theater: { bpm: 120, root: 41, chords: [[0, 7, 12, 16, 21], [-3, 4, 9, 12, 16], [2, 9, 14, 17, 21], [-5, 7, 11, 14, 17]], pluck: '0..2..4..2..3.1.', bass: '0...2...0...1...', drums: 'swing', voice: 'triangle' },
-};
+// A world's music: tempo, home note, chords (semitones from home), a 16-step pluck
+// pattern (chord tones, "." rests), a bass pattern and a percussion feel
+// (synth, hand, swing, drip, rock, taiko, chip or null).
 
 class Score {
   constructor(sound) { this.s = sound; this.theme = null; this.lift = 0; this.i = 0; }
-  play(name) { this.theme = THEMES[name]; this.i = 0; this.next = 0; this.start(); }
+  play(theme) { this.theme = theme; this.i = 0; this.next = 0; this.start(); }
   start() {
     if (!this.theme || !this.s.ctx || this.timer) return;
     this.next = this.s.ctx.currentTime + 0.1;
@@ -301,6 +293,17 @@ class Score {
       if (k % 4 === 0) s.noise({ ...music, at, dur: 0.09, vol: 0.05, type: 'highpass', f: 6600 });
       if (k % 8 === 7) s.noise({ ...music, at, dur: 0.06, vol: 0.035, type: 'highpass', f: 7400 });
       if (k % 8 === 4) s.noise({ ...music, at, dur: 0.1, vol: 0.06, f: 2000, q: 0.7, wet: 0.3 });
+    } else if (kit === 'rock') {
+      if (k === 0 || k === 6 || k === 8) s.tone(118, { ...music, at, dur: 0.2, vol: 0.5, to: 42 });
+      if (k % 8 === 4) { s.noise({ ...music, at, dur: 0.17, vol: 0.16, f: 1700, q: 0.5, wet: 0.35 }); s.tone(210, { ...music, type: 'triangle', at, dur: 0.1, vol: 0.14, to: 130 }); }
+      s.noise({ ...music, at, dur: 0.03, vol: k % 4 === 2 ? 0.055 : 0.028, type: 'highpass', f: 8600 });
+    } else if (kit === 'taiko') {
+      if (k === 0 || k === 10) s.tone(96, { ...music, at, dur: 0.5, vol: 0.55, to: 48, wet: 0.35 });
+      if (k === 6 || k === 7 || k === 14) s.tone(150, { ...music, at, dur: 0.18, vol: 0.2, to: 92, wet: 0.25 });
+      if (k === 4 || k === 12) s.noise({ ...music, at, dur: 0.05, vol: 0.07, f: 1900, q: 3, wet: 0.3 });
+    } else if (kit === 'chip') {
+      if (k % 4 === 0) s.tone(k % 8 ? 180 : 120, { ...music, type: 'square', at, dur: 0.07, vol: 0.1, to: 50 });
+      if (k % 4 === 2) s.noise({ ...music, at, dur: 0.03, vol: 0.06, type: 'highpass', f: 6000 });
     } else if (kit === 'drip' && Math.random() < 0.07) {
       s.tone(rand(900, 1700), { ...music, at, dur: 0.12, vol: 0.08, to: 2600, pan: rand(-1, 1), wet: 1 });
     }

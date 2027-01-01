@@ -1,7 +1,7 @@
 """Neon Casino: pages and API.
 
-The browser only ever asks to play. Outcomes come from ``games``, rewards from
-``economy``, and both are saved through ``store`` before the reply is sent, so
+The browser only ever asks to play. Outcomes come from the game modules, rewards
+from ``economy``, and both are saved through ``store`` before the reply is sent, so
 what the animation shows is always what has already been paid.
 """
 import copy
@@ -16,7 +16,10 @@ from typing import Any, Dict, List, Optional
 from flask import Flask, abort, jsonify, redirect, render_template, request, send_file, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from . import economy, games, store
+from . import economy, store
+from .games import FAMILIES, GAMES
+from .games.core import Refused, as_int
+from .table import Table
 
 # Windows can have .js registered as text/plain, which browsers refuse to run as a module.
 for _type, _ext in (("text/javascript", ".js"), ("text/css", ".css"),
@@ -32,15 +35,6 @@ _config_lock = threading.RLock()
 _activity: Dict[str, float] = {}
 _activity_lock = threading.Lock()
 _signup_lock = threading.Lock()
-_landed: Dict[str, threading.Event] = {}
-
-
-class Refused(Exception):
-    """A request the house turns down. Nothing it touched is saved."""
-
-    def __init__(self, message: str, status: int = 400, **extra: Any) -> None:
-        super().__init__(message)
-        self.message, self.status, self.extra = message, status, extra
 
 
 # ---------------------------------------------------------------------------
@@ -65,12 +59,8 @@ def casino_config() -> Dict[str, Any]:
     return get_config()["casino"]
 
 
-def jackpot_rules(casino: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
-    return casino["geniesgold"]["jackpots"]
-
-
 def jackpot_seeds(casino: Dict[str, Any]) -> Dict[str, float]:
-    return {tier: rule["seed"] for tier, rule in jackpot_rules(casino).items()}
+    return {tier: rule["seed"] for tier, rule in casino["geniesgold"]["jackpots"].items()}
 
 
 def _touch(username: str) -> None:
@@ -91,15 +81,6 @@ def active_users() -> List[str]:
 def body() -> Dict[str, Any]:
     data = request.get_json(silent=True)
     return data if isinstance(data, dict) else {}
-
-
-def as_int(value: Any, message: str) -> int:
-    if isinstance(value, bool):
-        raise Refused(message)
-    try:
-        return int(value)
-    except (TypeError, ValueError, OverflowError):
-        raise Refused(message) from None
 
 
 def current_user() -> Optional[Dict[str, Any]]:
@@ -196,138 +177,15 @@ def leaderboard(me: str, limit: int = 8) -> Dict[str, Any]:
             "total_players": len(rows), "active_now": len(active)}
 
 
-# ---------------------------------------------------------------------------
-# Rounds
-# ---------------------------------------------------------------------------
-
-def open_rounds(rec: Dict[str, Any]) -> Dict[str, Any]:
-    return rec.setdefault("open", {})
-
-
-def place(rec: Dict[str, Any], amount: Any, casino: Dict[str, Any], cost: float = 1.0) -> List[int]:
-    """Check a bet and take it from the balance. Returns [bet, chips it cost]."""
-    bet = as_int(amount, "Enter a bet in whole chips.")
-    minimum = int(casino["min_bet"])
-    if bet < minimum:
-        raise Refused(f"The minimum bet is {minimum} chips.")
-    stake = games.chips(bet, cost)
-    if stake > int(rec.get("tokens") or 0):
-        raise Refused("Not enough chips for that bet.", short=True)
-    economy.take_bet(rec, stake)
-    return [bet, stake]
-
-
-def finish(rec: Dict[str, Any], game: str, bet: int, payout: int, pay: float,
-           casino: Dict[str, Any], facts: Optional[Dict[str, int]] = None,
-           kind: str = "win", bonus_round: bool = False) -> Dict[str, Any]:
-    events = economy.settle(rec, game, bet, payout, pay, casino, facts, bonus_round)
-    if kind == "jackpot" or (payout > bet and (pay >= 5 or payout >= 500)):
-        store.floor.add_win({
-            "name": rec.get("name") or rec["username"], "username": rec["username"],
-            "avatar_ts": rec.get("avatar_ts") or 0, "game": game,
-            "payout": payout, "pay": round(pay, 2), "kind": kind, "ts": int(time.time()),
-        }, jackpot_seeds(casino))
-    return events
-
-
-def crash_outcome(flight: Dict[str, Any], now: float) -> Optional[str]:
-    """"auto", "crash", or None while the rocket is still climbing."""
-    auto = flight.get("auto")
-    if auto and auto <= flight["point"]:
-        return "auto" if now >= flight["start"] + games.crash_seconds(auto) else None
-    return "crash" if now >= flight["start"] + games.crash_seconds(flight["point"]) else None
-
-
-def crash_land(rec: Dict[str, Any], outcome: str, pay: float, casino: Dict[str, Any]) -> Dict[str, Any]:
-    flight = open_rounds(rec).pop("crash")
-    payout = games.chips(flight["bet"], pay) if pay else 0
-    facts = {"crash_2x": int(pay >= 2), "crash_5x": int(pay >= 5)}
-    events = finish(rec, "crash", flight["bet"], payout, pay, casino, facts)
-    points = (rec.get("crash_points") or [])[-19:] + [flight["point"]]
-    rec["crash_points"] = points
-    result = {"round": flight["id"], "result": outcome, "pay": pay, "payout": payout,
-              "bet": flight["bet"], "point": flight["point"], "events": events}
-    rec["last_flight"] = result
-    signal = _landed.pop(flight["id"], None)
-    if signal:
-        signal.set()
-    return result
-
-
-def crash_settle_due(rec: Dict[str, Any], casino: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    flight = open_rounds(rec).get("crash")
-    outcome = crash_outcome(flight, time.time()) if flight else None
-    if not outcome:
-        return None
-    return crash_land(rec, outcome, flight["auto"] if outcome == "auto" else 0, casino)
-
-
-def crash_settle_stale(username: str, casino: Dict[str, Any]) -> None:
-    """Settle a flight that ended while nobody was watching, in its own save."""
+def settle_flights(username: str, casino: Dict[str, Any]) -> None:
+    """Settle any flight that ended while nobody was watching, in its own save."""
+    rec = store.load_user(username)
+    if not rec or not any(GAMES[g].flight for g in rec.get("open") or {} if g in GAMES):
+        return
     with store.edit_user(username) as rec:
-        crash_settle_due(rec, casino)
-
-
-def mines_view(game: Dict[str, Any]) -> Dict[str, Any]:
-    gems, bombs = len(game["gems"]), game["bombs"]
-    left = games.MINES_TILES - bombs - gems
-    return {
-        "round": game["id"], "bet": game["bet"], "bombs": bombs, "gems": game["gems"],
-        "pay": games.mines_multiplier(bombs, gems),
-        "payout": games.chips(game["bet"], games.mines_multiplier(bombs, gems)) if gems else 0,
-        "next_pay": games.mines_multiplier(bombs, gems + 1) if left else None,
-        "safe": round(left / (games.MINES_TILES - gems), 4),
-    }
-
-
-def mines_ladder(bombs: int) -> List[float]:
-    return [games.mines_multiplier(bombs, n) for n in range(1, games.MINES_TILES - bombs + 1)]
-
-
-def open_for_page(rec: Dict[str, Any], game: str) -> Any:
-    """Anything unfinished in this game, without giving away how it ends."""
-    rounds = open_rounds(rec)
-    if game == "mines" and rounds.get("mines"):
-        return mines_view(rounds["mines"])
-    if game == "crash" and rounds.get("crash"):
-        f = rounds["crash"]
-        return {"round": f["id"], "bet": f["bet"], "auto": f["auto"],
-                "elapsed": max(0.0, time.time() - f["start"])}
-    if game == "geniesgold" and rounds.get("wish"):
-        return wish_offer(rounds["wish"])
-    return None
-
-
-def wish_offer(wish: Dict[str, Any]) -> Dict[str, Any]:
-    return {"bet": wish["bet"], "scatters": wish["scatters"], "options": [
-        {"id": key, "name": rule["name"], "mult": rule["mult"], "wilds": bool(rule["wilds"]),
-         "spins": games.wish_spins(key, wish["scatters"])} for key, rule in games.WISHES.items()]}
-
-
-def game_rules(game: str, casino: Dict[str, Any]) -> Dict[str, Any]:
-    """Tables the page needs to draw the game and its odds sheet."""
-    if game == "geniesgold":
-        scatter = games.scatter_odds()
-        return {
-            "strips": games.SLOT_STRIPS, "lines": games.PAYLINES, "pays": games.SLOT_PAYS,
-            "power_cost": games.POWER_COST,
-            "blessing_in": round(1 / games.BLESSING_CHANCE),
-            "power_blessing_in": round(1 / games.POWER_BLESSING_CHANCE),
-            "wish_in": round(1 / sum(p for n, p in scatter.items() if n >= 3)),
-            "jackpots": jackpot_rules(casino), "pools": store.floor.pools(jackpot_seeds(casino)),
-            "feed": casino["geniesgold"]["jackpot_feed_pct"],
-        }
-    if game == "crash":
-        return {"rate": games.CRASH_RATE, "max": games.CRASH_MAX, "return": games.CRASH_RETURN}
-    if game == "mines":
-        return {"tiles": games.MINES_TILES, "return": games.MINES_RETURN,
-                "ladders": {b: mines_ladder(b) for b in range(1, games.MINES_MAX_BOMBS + 1)}}
-    if game == "plinko":
-        odds = games.plinko_odds()
-        return {"rows": games.PLINKO_ROWS, "tables": games.PLINKO_TABLES, "odds": odds,
-                "returns": {k: games.table_return(v, odds) for k, v in games.PLINKO_TABLES.items()}}
-    return {"wheels": games.WHEELS,
-            "returns": {k: games.table_return(v) for k, v in games.WHEELS.items()}}
+        for game in GAMES.values():
+            if game.flight:
+                game.flight.settle_due(Table(rec, casino, game))
 
 
 # ---------------------------------------------------------------------------
@@ -376,7 +234,8 @@ def create_app(base_dir: str) -> Flask:
         return render_template("login.html", boot={
             "starting": int(casino["starting_tokens"]),
             "pools": store.floor.pools(jackpot_seeds(casino)),
-        }, starting=int(casino["starting_tokens"]))
+            "games": [g.card() for g in GAMES.values()],
+        }, starting=int(casino["starting_tokens"]), games=list(GAMES.values()))
 
     @app.route("/lobby")
     def lobby():
@@ -388,6 +247,7 @@ def create_app(base_dir: str) -> Flask:
             "user": public_user(rec), "state": hud(rec, casino), "min_bet": int(casino["min_bet"]),
             "starting": int(casino["starting_tokens"]), "floor": floor_view(rec, casino),
             "records": rec.get("stats_by_game") or {},
+            "games": [g.card() for g in GAMES.values()], "families": FAMILIES,
         })
 
     def floor_view(rec: Dict[str, Any], casino: Dict[str, Any]) -> Dict[str, Any]:
@@ -397,23 +257,23 @@ def create_app(base_dir: str) -> Flask:
                 "trophies": economy.trophy_state(rec), "board": leaderboard(rec["username"])}
 
     @app.route("/game/<name>")
-    def game(name: str):
-        if name not in games.GAMES:
+    def game_page(name: str):
+        if name not in GAMES:
             abort(404)
-        rec = current_user()
-        if not rec:
+        me = current_user()
+        if not me:
             return redirect(url_for("login"))
-        casino = casino_config()
-        with store.edit_user(rec["username"]) as rec:
-            crash_settle_due(rec, casino)
-            boot = {
-                "game": name, "user": public_user(rec), "state": hud(rec, casino),
-                "min_bet": int(casino["min_bet"]), "starting": int(casino["starting_tokens"]),
-                "rules": game_rules(name, casino), "open": open_for_page(rec, name),
-                "history": rec.get("crash_points") or [] if name == "crash" else [],
-            }
-        return render_template(f"games/{name}.html", user=public_user(rec), boot=boot, game=name,
-                               game_name=games.GAME_NAMES[name])
+        casino, game = casino_config(), GAMES[name]
+        settle_flights(me["username"], casino)
+        rec = store.load_user(me["username"])
+        table = Table(rec, casino, game)
+        boot = {
+            "game": name, "world": game.world, "user": public_user(rec), "state": hud(rec, casino),
+            "min_bet": int(casino["min_bet"]), "starting": int(casino["starting_tokens"]),
+            "rules": game.rules(table), "open": game.resume(table.open) if table.open else None,
+            **game.page(rec),
+        }
+        return render_template(f"games/{name}.html", boot=boot, game=game)
 
     @app.route("/admincontrols")
     def admincontrols():
@@ -559,221 +419,48 @@ def create_app(base_dir: str) -> Flask:
     def api_user_avatar(me: str, username: str):
         return photo(username)
 
-    # ----------------------- Play: Genie's Gold ----------------------------
+    # ----------------------- Play ------------------------------------------
 
-    @app.post("/api/play/slots")
+    @app.post("/api/play/<name>")
+    @app.post("/api/play/<name>/<action>")
     @player
-    def play_slots(me: str):
+    def play(me: str, name: str, action: str = "play"):
+        game = GAMES.get(name)
+        if not game or action not in game.actions:
+            abort(404)
         d, casino = body(), casino_config()
-        seeds, power = jackpot_seeds(casino), bool(d.get("power"))
+        if game.flight and action == "start":
+            settle_flights(me, casino)
         with store.edit_user(me) as rec:
-            waiting = open_rounds(rec).get("wish")
-            if waiting:
-                raise Refused("Your wish is still waiting.", wish=wish_offer(waiting))
-            bet, stake = place(rec, d.get("bet"), casino, games.POWER_COST if power else 1.0)
-            feed = stake * float(casino["geniesgold"]["jackpot_feed_pct"]) / 100
-            pools = store.floor.feed(feed, seeds)
-            spin = games.slot_spin(
-                blessing=games.POWER_BLESSING_CHANCE if power else games.BLESSING_CHANCE)
-            tier = games.jackpot_draw(jackpot_rules(casino), bet, power)
-            jackpot = {"tier": tier, "amount": store.floor.take(tier, seeds)} if tier else None
-            lines_paid = games.chips(bet, spin["pay"])
-            payout = lines_paid + (jackpot["amount"] if jackpot else 0)
-            facts = {"reels": 1, "blessings": int(bool(spin["wilds"])), "jackpot": int(bool(tier)),
-                     "wish": int(len(spin["scatters"]) >= 3)}
-            offer = None
-            if facts["wish"]:
-                open_rounds(rec)["wish"] = {"bet": bet, "scatters": len(spin["scatters"])}
-                offer = wish_offer(open_rounds(rec)["wish"])
-            events = finish(rec, "geniesgold", stake, payout, payout / bet, casino, facts,
-                            kind="jackpot" if jackpot else "win")
-            return ok(**spin, bet=bet, stake=stake, lines_paid=lines_paid, payout=payout,
-                      jackpot=jackpot, wish=offer, pools=pools, events=events, state=hud(rec, casino))
+            result = game.actions[action](Table(rec, casino, game), d)
+            return ok(**result, state=hud(rec, casino))
 
-    @app.post("/api/play/slots/wish")
+    @app.get("/api/play/<name>/wait")
     @player
-    def play_wish(me: str):
-        choice, casino = str(body().get("wish") or ""), casino_config()
-        if choice not in games.WISHES:
-            raise Refused("Pick one of the three wishes.")
-        with store.edit_user(me) as rec:
-            waiting = open_rounds(rec).pop("wish", None)
-            if not waiting:
-                raise Refused("There's no wish waiting.")
-            feature = games.wish_play(choice, waiting["scatters"])
-            bet = waiting["bet"]
-            payout = games.chips(bet, feature["pay"])
-            events = finish(rec, "geniesgold", bet, payout, feature["pay"], casino, bonus_round=True)
-            return ok(**feature, bet=bet, payout=payout, events=events, state=hud(rec, casino))
+    def play_wait(me: str, name: str):
+        """Held open until a flight ends, then says how it went."""
+        game = GAMES.get(name)
+        if not game or not game.flight:
+            abort(404)
+        flight, round_id, casino = game.flight, request.args.get("round") or "", casino_config()
+        while True:
+            with store.edit_user(me) as rec:
+                table = Table(rec, casino, game)
+                flight.settle_due(table)
+                f = table.open
+                if not f or f["id"] != round_id:
+                    last = table.last or {}
+                    if last.get("round") != round_id:
+                        raise Refused("That one has been and gone.", 404)
+                    return ok(**last, state=hud(rec, casino))
+                ends = f["start"] + flight.finish(f)["at"]
+                signal = flight.signals.setdefault(round_id, threading.Event())
+            signal.wait(max(0.0, ends - time.time()) + 0.002)
 
     @app.get("/api/geniesgold/jackpots")
     def api_jackpots():
         casino = casino_config()
-        return ok(pools=store.floor.pools(jackpot_seeds(casino)), config=jackpot_rules(casino))
-
-    # ----------------------- Play: wheel and plinko ------------------------
-
-    @app.post("/api/play/wheel")
-    @player
-    def play_wheel(me: str):
-        d, casino = body(), casino_config()
-        wheel = str(d.get("wheel") or "classic")
-        if wheel not in games.WHEELS:
-            raise Refused("Unknown wheel.")
-        with store.edit_user(me) as rec:
-            bet, _ = place(rec, d.get("bet"), casino)
-            spin = games.wheel_spin(wheel)
-            payout = games.chips(bet, spin["pay"])
-            facts = {"wheel_2x": int(spin["pay"] >= 2),
-                     "wheel_top": int(spin["pay"] == max(games.WHEELS[wheel]))}
-            events = finish(rec, "wheel", bet, payout, spin["pay"], casino, facts)
-            return ok(**spin, bet=bet, payout=payout, events=events, state=hud(rec, casino))
-
-    @app.post("/api/play/plinko")
-    @player
-    def play_plinko(me: str):
-        d, casino = body(), casino_config()
-        risk = str(d.get("risk") or "medium")
-        if risk not in games.PLINKO_TABLES:
-            raise Refused("Unknown risk level.")
-        with store.edit_user(me) as rec:
-            bet, _ = place(rec, d.get("bet"), casino)
-            drop = games.plinko_drop(risk)
-            payout = games.chips(bet, drop["pay"])
-            facts = {"drops": 1, "plinko_5x": int(drop["pay"] >= 5),
-                     "edge": int(drop["slot"] in (0, games.PLINKO_ROWS))}
-            events = finish(rec, "plinko", bet, payout, drop["pay"], casino, facts)
-            return ok(**drop, bet=bet, payout=payout, events=events, state=hud(rec, casino))
-
-    # ----------------------- Play: crash -----------------------------------
-
-    @app.post("/api/play/crash/start")
-    @player
-    def crash_start(me: str):
-        d, casino = body(), casino_config()
-        auto = None
-        if d.get("auto"):
-            try:
-                auto = round(float(d["auto"]), 2)
-            except (TypeError, ValueError):
-                raise Refused("Auto cash-out needs a number like 2.00.") from None
-            if not 1.01 <= auto <= games.CRASH_MAX:
-                raise Refused(f"Auto cash-out can be 1.01× to {games.CRASH_MAX:.0f}×.")
-        crash_settle_stale(me, casino)
-        with store.edit_user(me) as rec:
-            if open_rounds(rec).get("crash"):
-                raise Refused("Your last flight is still in the air.",
-                              open=open_for_page(rec, "crash"))
-            bet, _ = place(rec, d.get("bet"), casino)
-            flight = {"id": secrets.token_hex(8), "bet": bet, "auto": auto,
-                      "point": games.crash_point(), "start": time.time()}
-            open_rounds(rec)["crash"] = flight
-            _landed[flight["id"]] = threading.Event()
-            return ok(round=flight["id"], bet=bet, auto=auto, state=hud(rec, casino))
-
-    @app.get("/api/play/crash/wait")
-    @player
-    def crash_wait(me: str):
-        """Held open until the flight ends, then says how. This is how the page
-        learns the crash point: it is never sent while it still matters."""
-        flight_id, casino = request.args.get("round") or "", casino_config()
-        while True:
-            with store.edit_user(me) as rec:
-                crash_settle_due(rec, casino)
-                flight = open_rounds(rec).get("crash")
-                if not flight or flight["id"] != flight_id:
-                    last = rec.get("last_flight") or {}
-                    if last.get("round") != flight_id:
-                        raise Refused("That flight has been and gone.", 404)
-                    return ok(**last, state=hud(rec, casino))
-                auto = flight["auto"] if flight["auto"] and flight["auto"] <= flight["point"] else None
-                ends = flight["start"] + games.crash_seconds(auto or flight["point"])
-                signal = _landed.setdefault(flight_id, threading.Event())
-            signal.wait(max(0.0, ends - time.time()) + 0.002)
-
-    @app.post("/api/play/crash/cashout")
-    @player
-    def crash_cashout(me: str):
-        d, casino = body(), casino_config()
-        now = time.time()
-        with store.edit_user(me) as rec:
-            flight = open_rounds(rec).get("crash")
-            if not flight or flight["id"] != d.get("round"):
-                last = rec.get("last_flight") or {}
-                if last.get("round") and last.get("round") == d.get("round"):
-                    return ok(**last, state=hud(rec, casino))
-                raise Refused("No flight to cash out of.")
-            if crash_outcome(flight, now):
-                return ok(**crash_settle_due(rec, casino), state=hud(rec, casino))
-            climbed = now - flight["start"]
-            pay = games.crash_multiplier(climbed)
-            # Pay the number that was on screen at the click, if the trip here explains the gap.
-            try:
-                shown = math_floor2(float(d.get("shown") or 0))
-            except (TypeError, ValueError):
-                shown = 0.0
-            if games.crash_multiplier(climbed - 0.5) <= shown < pay:
-                pay = max(1.0, shown)
-            return ok(**crash_land(rec, "cashed", pay, casino), state=hud(rec, casino))
-
-    # ----------------------- Play: mines -----------------------------------
-
-    @app.post("/api/play/mines/start")
-    @player
-    def mines_start(me: str):
-        d, casino = body(), casino_config()
-        bombs = as_int(d.get("bombs"), "Pick how many bombs to hide.")
-        if not 1 <= bombs <= games.MINES_MAX_BOMBS:
-            raise Refused(f"Pick 1 to {games.MINES_MAX_BOMBS} bombs.")
-        with store.edit_user(me) as rec:
-            if open_rounds(rec).get("mines"):
-                raise Refused("You have a board in play.", open=open_for_page(rec, "mines"))
-            bet, _ = place(rec, d.get("bet"), casino)
-            board = {"id": secrets.token_hex(8), "bet": bet, "bombs": bombs,
-                     "board": games.mines_board(bombs), "gems": []}
-            open_rounds(rec)["mines"] = board
-            return ok(**mines_view(board), state=hud(rec, casino))
-
-    def mines_end(rec: Dict[str, Any], casino: Dict[str, Any], hit: Optional[int]) -> Dict[str, Any]:
-        board = open_rounds(rec).pop("mines")
-        gems = len(board["gems"])
-        pay = 0 if hit is not None else games.mines_multiplier(board["bombs"], gems)
-        payout = games.chips(board["bet"], pay) if pay else 0
-        sweep = hit is None and gems == games.MINES_TILES - board["bombs"]
-        facts = {"gems": gems, "mines_5": int(hit is None and gems >= 5), "sweep": int(sweep)}
-        events = finish(rec, "mines", board["bet"], payout, pay, casino, facts)
-        return {"over": True, "hit": hit, "board": board["board"], "gems": board["gems"],
-                "pay": pay, "payout": payout, "bet": board["bet"], "sweep": sweep, "events": events}
-
-    @app.post("/api/play/mines/reveal")
-    @player
-    def mines_reveal(me: str):
-        d, casino = body(), casino_config()
-        with store.edit_user(me) as rec:
-            board = open_rounds(rec).get("mines")
-            if not board or board["id"] != d.get("round"):
-                raise Refused("That board is finished.")
-            tile = as_int(d.get("tile"), "Pick a tile.")
-            if not 0 <= tile < games.MINES_TILES or tile in board["gems"]:
-                raise Refused("Pick an uncovered tile.")
-            if tile in board["board"]:
-                return ok(**mines_end(rec, casino, tile), state=hud(rec, casino))
-            board["gems"].append(tile)
-            if len(board["gems"]) == games.MINES_TILES - board["bombs"]:
-                return ok(**mines_end(rec, casino, None), tile=tile, state=hud(rec, casino))
-            return ok(over=False, tile=tile, **mines_view(board))
-
-    @app.post("/api/play/mines/cashout")
-    @player
-    def mines_cashout(me: str):
-        casino = casino_config()
-        with store.edit_user(me) as rec:
-            board = open_rounds(rec).get("mines")
-            if not board or board["id"] != body().get("round"):
-                raise Refused("That board is finished.")
-            if not board["gems"]:
-                raise Refused("Uncover a gem first.")
-            return ok(**mines_end(rec, casino, None), state=hud(rec, casino))
+        return ok(pools=store.floor.pools(jackpot_seeds(casino)), config=casino["geniesgold"]["jackpots"])
 
     # ----------------------- Rewards ---------------------------------------
 
@@ -782,9 +469,9 @@ def create_app(base_dir: str) -> Flask:
     def api_reset_tokens(me: str):
         """A fresh stack for a player who can't cover the minimum bet."""
         casino = casino_config()
-        crash_settle_stale(me, casino)
+        settle_flights(me, casino)
         with store.edit_user(me) as rec:
-            if open_rounds(rec):
+            if rec.get("open"):
                 raise Refused("Finish your open round first.")
             if int(rec.get("tokens") or 0) >= int(casino["min_bet"]):
                 raise Refused("You still have chips to play.")
@@ -915,7 +602,7 @@ def create_app(base_dir: str) -> Flask:
         users = store.list_users()
         stats = [economy.stats_of(u) for u in users]
         top = max(users, key=lambda u: int(u.get("tokens") or 0), default=None)
-        by_game = {g: {"plays": 0, "wagered": 0, "won": 0} for g in games.GAMES}
+        by_game = {g: {"plays": 0, "wagered": 0, "won": 0} for g in GAMES}
         for u in users:
             for g, s in (u.get("stats_by_game") or {}).items():
                 if g in by_game:
@@ -935,7 +622,7 @@ def create_app(base_dir: str) -> Flask:
             "total_wins": sum(s["wins"] for s in stats),
             "total_losses": sum(s["losses"] for s in stats),
             "total_games": sum(s["games_played"] for s in stats),
-            "by_game": [{"game": g, "name": games.GAME_NAMES[g], **v} for g, v in by_game.items()],
+            "by_game": [{"game": g, "name": GAMES[g].name, **v} for g, v in by_game.items()],
         })
 
     @app.post("/api/admin/user_role")
@@ -985,7 +672,7 @@ def create_app(base_dir: str) -> Flask:
             except (TypeError, ValueError):
                 raise Refused("Feed must be a percentage.") from None
         sent = d.get("jackpots") if isinstance(d.get("jackpots"), dict) else {}
-        for tier in games.JACKPOT_TIERS:
+        for tier in gg["jackpots"]:
             for key, low in (("seed", 0), ("base_odds", 1), ("min_bet", 1)):
                 if isinstance(sent.get(tier), dict) and key in sent[tier]:
                     gg["jackpots"][tier][key] = max(
@@ -995,6 +682,3 @@ def create_app(base_dir: str) -> Flask:
 
     return app
 
-
-def math_floor2(value: float) -> float:
-    return int(value * 100 + 1e-6) / 100

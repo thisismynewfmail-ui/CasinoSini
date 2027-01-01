@@ -1,13 +1,16 @@
 {% extends "_layout.html" %}
 {% import "_macros.html" as ui %}
-{% block title %}{{ game_name }} · Neon Casino{% endblock %}
-{% block kind %}game g-{{ game }}{% endblock %}
+{% block title %}{{ game.name }} · Neon Casino{% endblock %}
+{% block style %}{{ game.style }}{% endblock %}
+{% block kind %}game g-{{ game.id }}{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="/static/css/shell.css">
 <link rel="stylesheet" href="/static/css/games.css">
+<link rel="stylesheet" href="/static/css/games/{{ game.id }}.css">
 {% endblock %}
 {% block body %}
-<h1 class="sr">{{ game_name }}</h1>
+<h1 class="sr">{{ game.name }}</h1>
+{% block backdrop %}{% endblock %}
 {{ ui.hud(true) }}
 <main class="world" id="world" data-shake>{% block stage %}{% endblock %}</main>
 <footer class="deck">
@@ -16,4 +19,4 @@
   <div class="deck-act"><div id="toggles"></div><button class="go" id="go"></button></div>
 </footer>
 {% endblock %}
-{% block script %}<script type="module" src="/static/js/games/{{ game }}.js"></script>{% endblock %}
+{% block script %}<script type="module" src="/static/js/games/{{ game.id }}.js"></script>{% endblock %}

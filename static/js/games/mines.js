@@ -163,7 +163,7 @@ onFrame(dt => {
   pulseAt = 1.25 - risk * 0.75; sound.heart();
 });
 
-start('cave', { game: 'mines', onPress: press });
+start(boot.world, { game: boot.game, onPress: press });
 $('#bombs').append(...[1, 3, 5, 10, 24].map(n => el('button', { 'data-v': n, onclick: () => { setBombs(n); sound.click(); } }, String(n))));
 $('#bomb-range').addEventListener('input', e => setBombs(+e.target.value));
 lay(); paint();

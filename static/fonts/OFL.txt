@@ -9,6 +9,25 @@ Chakra Petch and Lalezar are modified: their digits were given one fixed width s
 counters do not jitter, and the modified files are renamed "Chakra Petch Tabular"
 and "Lalezar Tabular". All four remain under the licence below.
 
+Logo lettering, in logos/. Each file is cut down to the letters of one game's name and
+renamed "Logo <game>":
+
+  heist.woff2          from Bungee Inline. Copyright 2023 The Bungee Project Authors (https://github.com/djrrb/Bungee)
+  dragon.woff2         from New Rocker. Copyright (c) 2011, Pablo Impallari (www.impallari.com|impallari@gmail.com), Copyright (c) 2011, Brenda Gallo (gbrenda1987@gmail.com), Copyright (c) 2011, Rodrigo Fuenzalida (www.rfuenzalida.com|hello@rfuenzalida.com), with Reserved Font Name 'New Rocker'
+  crash.woff2          from Audiowide. Copyright (c) 2012, Brian J. Bonislawsky DBA Astigmatic (AOETI) (astigma@astigmatic.com), with Reserved Font Names "Audiowide"
+  abyss.woff2          from Saira Stencil One. Copyright 2019 The Saira Stencil Project Authors (https://github.com/Omnibus-Type/Saira/SairaStencil)
+  getaway.woff2        from Mr Dafoe. Copyright (c) 2011 Alejandro Paul (sudtipos@sudtipos.com), with Reserved Font Name "Mr Dafoe"
+  mines.woff2          from Rye. Copyright (c) 2011 by Sorkin Type Co (www.sorkintype.com), with Reserved Font Name "Rye".
+  temple.woff2         from Caesar Dressing. Copyright (c) 2011, Open Window (https://profiles.google.com/openwindowfonts/about), with Reserved Font Name "Caesar Dressing".
+  cove.woff2           from Pirata One. Copyright (c) 2012, Rodrigo Fuenzalida, Nicolas Massi (www.taip.com.ar / abc.taip.com.ar), with Reserved Font Name 'Pirata'
+  plinko.woff2         from Tilt Prism. Copyright 2019 The Tilt Project Authors (https://github.com/googlefonts/Tilt-Fonts)
+  nova.woff2           from Zen Dots. Copyright 2021 The Dots Project Authors (https://github.com/googlefonts/zen-dots)
+  luckycat.woff2       from Potta One. Copyright 2020 The Potta Project Authors (https://github.com/go108go/Potta)
+  wheel.woff2          from Limelight. Copyright (c) 2011 by Sorkin Type Co (www.sorkintype.com), with Reserved Font Name "Limelight".
+  orrery.woff2         from Cinzel Decorative. Copyright (c) 2012 Natanael Gama (info@ndiscovered.com), with Reserved Font Name 'Cinzel'
+  carnival.woff2       from Ewert. Copyright (c) 2011 Johan Kallas (johankallas@gmail.com), Copyright (c) 2011 Mihkel Virkus (mihkelvirkus@gmail.com), with Reserved Font Name Ewert.
+  geniesgold.woff2     from Rakkas, as above.
+
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
 http://scripts.sil.org/OFL

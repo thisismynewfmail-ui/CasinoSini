@@ -319,7 +319,7 @@ async function play() {
   busy = true; bet.lock(true); hud.playing++; meter.clear(); meter.say(''); lineBet = bet.value;
   const cost = stake(), fast = turbo();
   sound.press(); hud.spend(cost); spinUp(fast); face();
-  const asked = clock.now, r = await post('/api/play/slots', { bet: bet.value, power });
+  const asked = clock.now, r = await post('/api/play/geniesgold', { bet: bet.value, power });
   if (!r.ok) {
     hud.playing--; hud.spend(-cost); hum?.stop(); stopAuto();
     reels.forEach(q => { q.stop = Math.round(q.from); q.spring.value = 2; q.spring.v = -18; q.mode = 'land'; q.onland = null; });
@@ -383,7 +383,7 @@ async function feature(offer) {
   sound.genie(); pulse(1); cheer();
   const wish = await choose(offer), rule = offer.options.find(o => o.id === wish);
   hud.playing++;
-  const r = await post('/api/play/slots/wish', { wish });
+  const r = await post('/api/play/geniesgold/wish', { wish });
   if (!r.ok) { hud.playing--; busy = false; bet.lock(false); face(); refused(r); return; }
   scene.params = [1, 0, 0, 0]; sound.score.lift = 1;
   const bar = $('#feature'); bar.hidden = false;
@@ -452,7 +452,7 @@ function openAuto() {
 // Start-up
 // ---------------------------------------------------------------------------
 
-start('palace', { game: 'geniesgold', onPress: play });
+start(boot.world, { game: boot.game, onPress: play });
 toggle('Turbo', { on: turbo(), change: v => prefs.set('turbo', v), title: 'Faster reels' });
 toggle('Power', { change: v => { power = v; meter.say(v ? `Power: ${fmt(stake())} chips a spin. The genie visits 1 spin in ${boot.rules.power_blessing_in}, and jackpot odds double.` : ''); }, title: 'Half a bet more for far more blessings' });
 const autoLed = toggle('Auto', { change: openAuto });

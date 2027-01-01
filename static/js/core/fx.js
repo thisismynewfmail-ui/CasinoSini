@@ -84,7 +84,7 @@ function coinFrame(i) {
 
 // ---- Particles ----
 
-const ADD = new Set(['glow', 'spark', 'star', 'ring']);
+const ADD = new Set(['glow', 'spark', 'star', 'ring', 'bolt']);
 
 export function emit(kind, o) {
   if (parts.length < MAX) parts.push({
@@ -147,6 +147,9 @@ export function comet(from, to, { color = '#ffc940', ms = 520, size = 34, bend =
   }));
 }
 
+/** An electric arc between two points. */
+export const bolt = (from, to, o = {}) => emit('bolt', { x: from.x, y: from.y, tx: to.x, ty: to.y, life: 0.3, size: 3, jag: 0.14, seed: rand(99), color: '#27e9ff', ...o });
+
 function along(p, k) {
   const { a, b, c, d } = p, u = 1 - k, w = [u ** 3, 3 * u * u * k, 3 * u * k * k, k ** 3];
   return [a.x * w[0] + b.x * w[1] + c.x * w[2] + d.x * w[3], a.y * w[0] + b.y * w[1] + c.y * w[2] + d.y * w[3]];
@@ -208,6 +211,16 @@ function draw(p, k) {
       ctx.globalAlpha = k > 0.8 ? (1 - k) / 0.2 : 1;
       ctx.save(); ctx.translate(p.x + Math.sin(p.t * 5 + p.seed) * 9, p.y); ctx.rotate(p.rot); ctx.scale(1, Math.cos(p.t * 11 + p.seed));
       ctx.fillStyle = p.color; ctx.fillRect(-p.size / 2, -p.size / 3, p.size, p.size / 1.5); ctx.restore();
+      break;
+    }
+    case 'bolt': {
+      const dx = p.tx - p.x, dy = p.ty - p.y, len = Math.hypot(dx, dy) || 1, n = clamp(Math.round(len / 24), 3, 24), now = Math.floor(p.t * 24);
+      ctx.lineCap = ctx.lineJoin = 'round'; ctx.strokeStyle = p.color; ctx.beginPath(); ctx.moveTo(p.x, p.y);
+      for (let i = 1; i <= n; i++) {
+        const u = i / n, r = Math.sin(i * 91.7 + now * 37.3 + p.seed) * Math.sin(u * Math.PI) ** 0.5 * p.jag * Math.min(len, 320);
+        ctx.lineTo(p.x + dx * u - dy / len * r, p.y + dy * u + dx / len * r);
+      }
+      for (const [w, a, c] of [[5, 0.16, p.color], [2, 0.6, p.color], [0.7, 1, '#ffffff']]) { ctx.globalAlpha = a * (1 - k); ctx.lineWidth = p.size * w; ctx.strokeStyle = c; ctx.stroke(); }
       break;
     }
     case 'image': {

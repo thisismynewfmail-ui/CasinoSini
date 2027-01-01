@@ -2,11 +2,12 @@
 // Resolution follows the frame rate, so slower machines stay smooth.
 import { $, clamp, lerp, calm, prefs } from './util.js';
 import { onFrame, clock } from './loop.js';
-import { SHADERS } from './shaders.js';
+import { build } from './shaders.js';
 
 const canvas = $('#scene');
 const gl = canvas?.getContext('webgl', { alpha: false, antialias: false, depth: false, powerPreference: 'high-performance' });
 const programs = new Map();
+const worlds = new Map();
 const UNIFORMS = ['R', 'T', 'M', 'E', 'P', 'F'];
 
 /** Live inputs. Games write energy and params; they ease towards what is set. */
@@ -20,6 +21,12 @@ if (gl) {
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 }
 
+/** A world's module: its shader and its score. */
+export async function loadWorld(name) {
+  if (!worlds.has(name)) worlds.set(name, (await import(`../worlds/${name}.js`)).default);
+  return worlds.get(name);
+}
+
 function program(name) {
   if (programs.has(name)) return programs.get(name);
   const make = (type, src) => {
@@ -29,7 +36,7 @@ function program(name) {
   };
   const p = gl.createProgram();
   gl.attachShader(p, make(gl.VERTEX_SHADER, 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}'));
-  gl.attachShader(p, make(gl.FRAGMENT_SHADER, SHADERS[name]));
+  gl.attachShader(p, make(gl.FRAGMENT_SHADER, build(worlds.get(name).glsl)));
   gl.bindAttribLocation(p, 0, 'a');
   gl.linkProgram(p);
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { programs.set(name, null); return null; }
@@ -38,8 +45,12 @@ function program(name) {
   return programs.get(name);
 }
 
-export function setScene(name, ms = 900) {
-  if (!gl || name === scene.name) return;
+let wanted = null;
+export async function setScene(name, ms = 900) {
+  if (!gl || name === wanted) return;
+  wanted = name;
+  await loadWorld(name);
+  if (wanted !== name) return;
   from = scene.name; scene.name = name;
   fade = from ? 0 : 1; fadeMs = ms;
 }
@@ -47,7 +58,7 @@ export function setScene(name, ms = 900) {
 export const warm = names => {
   if (!gl) return;
   const rest = names.filter(n => !programs.has(n));
-  const next = () => { const n = rest.shift(); if (n) { program(n); (window.requestIdleCallback || setTimeout)(next, { timeout: 900 }); } };
+  const next = async () => { const n = rest.shift(); if (n) { await loadWorld(n); program(n); (window.requestIdleCallback || setTimeout)(next, { timeout: 900 }); } };
   setTimeout(next, 700);
 };
 /** A surge of light that settles back. */
