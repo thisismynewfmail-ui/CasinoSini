@@ -1,0 +1,14 @@
+{% extends "games/_game.html" %}
+{% block backdrop %}<canvas id="beach" class="backdrop" data-shake role="img" aria-label="A moonlit beach with thirty marked spots and a treasure chest"></canvas>{% endblock %}
+{% block stage %}
+<div class="triple ashore" id="ashore">
+  <section class="panel" aria-label="Tide">
+    <h2>Tide</h2>
+    <div class="seg tall" id="tides">{% for key, label in [('calm','Calm'),('rough','Rough'),('storm','Storm')] %}<button data-v="{{ key }}">{{ label }}<small></small></button>{% endfor %}</div>
+    <ul class="worth" id="worth" aria-label="What each treasure does to your haul"></ul>
+  </section>
+  <div class="space" id="space"></div>
+  <div class="purse" id="purse"><div class="name" id="name" aria-hidden="true">Pirate's Cove</div><b id="hold"></b><div class="sum" id="sum"></div></div>
+  <div id="spots" role="group" aria-label="Spots to dig"></div>
+</div>
+{% endblock %}

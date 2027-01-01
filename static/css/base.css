@@ -9,6 +9,23 @@
 @font-face { font-family: "Chakra Petch Tabular"; font-weight: 600; src: url(../fonts/chakra-petch-600.woff2) format("woff2"); font-display: swap; }
 @font-face { font-family: "Chakra Petch Tabular"; font-weight: 700; src: url(../fonts/chakra-petch-700.woff2) format("woff2"); font-display: swap; }
 
+/* One logo face per game, cut down to the letters of its name. Fetched only where used. */
+@font-face { font-family: "Logo heist"; src: url(../fonts/logos/heist.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Logo dragon"; src: url(../fonts/logos/dragon.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Logo crash"; src: url(../fonts/logos/crash.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Logo abyss"; src: url(../fonts/logos/abyss.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Logo getaway"; src: url(../fonts/logos/getaway.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Logo mines"; src: url(../fonts/logos/mines.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Logo temple"; src: url(../fonts/logos/temple.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Logo cove"; src: url(../fonts/logos/cove.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Logo plinko"; src: url(../fonts/logos/plinko.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Logo nova"; src: url(../fonts/logos/nova.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Logo luckycat"; src: url(../fonts/logos/luckycat.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Logo wheel"; src: url(../fonts/logos/wheel.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Logo orrery"; src: url(../fonts/logos/orrery.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Logo carnival"; src: url(../fonts/logos/carnival.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Logo geniesgold"; src: url(../fonts/logos/geniesgold.woff2) format("woff2"); font-display: swap; }
+
 :root {
   --void: #04050d; --ink: #0a0e22;
   --plate: rgba(11, 15, 36, 0.78); --plate-2: rgba(28, 37, 80, 0.62);
@@ -24,11 +41,6 @@
   --out: cubic-bezier(0.16, 1, 0.3, 1); --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --hud: 64px;
 }
-[data-world="palace"] { --accent: #ffc247; --accent-hi: #ffedb4; --accent-lo: #a75606; --accent-ink: #2c1500; --accent2: #2ee6c0; }
-[data-world="space"] { --accent: #ff8f3f; --accent-hi: #ffdcb0; --accent-lo: #a33a05; --accent-ink: #2b0d00; --accent2: #6fd8ff; }
-[data-world="cave"] { --accent: #24e5b0; --accent-hi: #c0ffe9; --accent-lo: #067552; --accent-ink: #00261a; --accent2: #ffb24a; }
-[data-world="aurora"] { --accent: #b78aff; --accent-hi: #ecdfff; --accent-lo: #5a2bb3; --accent-ink: #17053a; --accent2: #6df3ff; }
-[data-world="theater"] { --accent: #ffcd57; --accent-hi: #fff1c4; --accent-lo: #a8600a; --accent-ink: #2e1600; --accent2: #ff4a5e; }
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 html { background: var(--void); color-scheme: dark; -webkit-text-size-adjust: 100%; }
@@ -108,7 +120,7 @@ p { text-wrap: pretty; }
 /* LED toggle: a lamp that lights when the setting is on */
 .led {
   display: inline-flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 16px; border-radius: 999px;
-  font-weight: 600; font-size: 15px; color: var(--muted); background: rgba(16, 21, 48, 0.85); border: 1px solid var(--line);
+  font-weight: 600; font-size: 15px; white-space: nowrap; color: var(--muted); background: rgba(16, 21, 48, 0.85); border: 1px solid var(--line);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), inset 0 -8px 14px rgba(0, 0, 0, 0.3); transition: color 0.2s, border-color 0.2s, background 0.2s;
 }
 .led::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #39406a; box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.7); transition: 0.15s; }
@@ -176,16 +188,16 @@ input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; border: 0; bo
 .trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; } .trio > div { padding: 12px 14px; border-radius: 14px; background: #060919a6; border: 1px solid var(--line); } .trio b { display: block; font: 400 26px/1.1 var(--num); } .trio span { font-size: 13.5px; color: var(--muted); }
 
 /* ---- Big win ---- */
-.big { position: fixed; inset: 0; z-index: 55; display: grid; place-content: center; justify-items: center; text-align: center; cursor: pointer; background: radial-gradient(closest-side at 50% 50%, rgba(3, 4, 14, 0.5), rgba(3, 4, 14, 0.88)); animation: fade-in 0.3s; }
-.big.leaving { animation: fade-out 0.45s forwards; }
-.big::before, .big::after { content: ""; position: absolute; left: 50%; top: 50%; width: 190vmax; height: 190vmax; margin: -95vmax; border-radius: 50%; background: repeating-conic-gradient(color-mix(in srgb, var(--tier) 26%, transparent) 0 5deg, transparent 5deg 15deg); -webkit-mask: radial-gradient(closest-side, #000 8%, transparent 62%); mask: radial-gradient(closest-side, #000 8%, transparent 62%); animation: turn 34s linear infinite; }
-.big::after { background: repeating-conic-gradient(transparent 0 11deg, color-mix(in srgb, var(--tier) 16%, transparent) 11deg 19deg, transparent 19deg 30deg); animation: turn 52s linear infinite reverse; }
-.big > * { position: relative; z-index: 1; }
-.big h2 { display: flex; justify-content: center; font: 400 clamp(56px, 13vw, 176px)/0.86 var(--num); letter-spacing: -0.01em; }
-.big h2 span { display: inline-block; min-width: 0.26em; color: transparent; background: linear-gradient(180deg, #fff 12%, var(--tier-hi) 34%, var(--tier) 56%, var(--tier-lo) 82%); -webkit-background-clip: text; background-clip: text; filter: drop-shadow(0 2px 0 var(--tier-lo)) drop-shadow(0 7px 0 rgba(0, 0, 0, 0.6)) drop-shadow(0 0 34px color-mix(in srgb, var(--tier) 65%, transparent)); animation: letter 0.7s var(--spring) both, sway 2.6s ease-in-out infinite; animation-delay: calc(var(--i) * 45ms), calc(var(--i) * 120ms + 0.7s); }
-.big output { font: 400 clamp(52px, 11vw, 132px)/1 var(--num); color: #fff; display: inline-flex; align-items: center; gap: 0.18em; text-shadow: 0 4px 0 rgba(0, 0, 0, 0.5), 0 0 50px color-mix(in srgb, var(--tier) 80%, transparent); margin-top: 0.12em; }
-.big output .ic { width: 0.62em; height: 0.62em; color: var(--gold); filter: drop-shadow(0 4px 0 #0008); }
-.big em { font-style: normal; font-weight: 600; font-size: clamp(18px, 2.6vw, 28px); color: var(--tier-hi); margin-top: 0.5em; }
+.bigwin { position: fixed; inset: 0; z-index: 55; display: grid; place-content: center; justify-items: center; text-align: center; cursor: pointer; background: radial-gradient(closest-side at 50% 50%, rgba(3, 4, 14, 0.5), rgba(3, 4, 14, 0.88)); animation: fade-in 0.3s; }
+.bigwin.leaving { animation: fade-out 0.45s forwards; }
+.bigwin::before, .bigwin::after { content: ""; position: absolute; left: 50%; top: 50%; width: 190vmax; height: 190vmax; margin: -95vmax; border-radius: 50%; background: repeating-conic-gradient(color-mix(in srgb, var(--tier) 26%, transparent) 0 5deg, transparent 5deg 15deg); -webkit-mask: radial-gradient(closest-side, #000 8%, transparent 62%); mask: radial-gradient(closest-side, #000 8%, transparent 62%); animation: turn 34s linear infinite; }
+.bigwin::after { background: repeating-conic-gradient(transparent 0 11deg, color-mix(in srgb, var(--tier) 16%, transparent) 11deg 19deg, transparent 19deg 30deg); animation: turn 52s linear infinite reverse; }
+.bigwin > * { position: relative; z-index: 1; }
+.bigwin h2 { display: flex; justify-content: center; font: 400 clamp(56px, 13vw, 176px)/0.86 var(--num); letter-spacing: -0.01em; }
+.bigwin h2 span { display: inline-block; min-width: 0.26em; color: transparent; background: linear-gradient(180deg, #fff 12%, var(--tier-hi) 34%, var(--tier) 56%, var(--tier-lo) 82%); -webkit-background-clip: text; background-clip: text; filter: drop-shadow(0 2px 0 var(--tier-lo)) drop-shadow(0 7px 0 rgba(0, 0, 0, 0.6)) drop-shadow(0 0 34px color-mix(in srgb, var(--tier) 65%, transparent)); animation: letter 0.7s var(--spring) both, sway 2.6s ease-in-out infinite; animation-delay: calc(var(--i) * 45ms), calc(var(--i) * 120ms + 0.7s); }
+.bigwin output { font: 400 clamp(52px, 11vw, 132px)/1 var(--num); color: #fff; display: inline-flex; align-items: center; gap: 0.18em; text-shadow: 0 4px 0 rgba(0, 0, 0, 0.5), 0 0 50px color-mix(in srgb, var(--tier) 80%, transparent); margin-top: 0.12em; }
+.bigwin output .ic { width: 0.62em; height: 0.62em; color: var(--gold); filter: drop-shadow(0 4px 0 #0008); }
+.bigwin em { font-style: normal; font-weight: 600; font-size: clamp(18px, 2.6vw, 28px); color: var(--tier-hi); margin-top: 0.5em; }
 @keyframes letter { from { opacity: 0; transform: translateY(0.5em) scale(0.2) rotate(-16deg); } }
 @keyframes sway { 50% { transform: translateY(-0.05em) rotate(1.2deg); } }
 @keyframes turn { to { transform: rotate(1turn); } }
@@ -199,10 +211,9 @@ input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; border: 0; bo
 .refill { position: fixed; inset: 0; z-index: 54; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 24px; text-align: center; background: rgba(3, 4, 14, 0.84); backdrop-filter: blur(8px); animation: fade-in 0.4s; }
 .refill h2 { font: 400 clamp(44px, 9vw, 84px)/0.95 var(--num); } .refill p { max-width: 34ch; color: var(--muted); font-size: 18px; margin-bottom: 8px; }
 
-@view-transition { navigation: auto; }
-::view-transition-old(root) { animation: 0.28s ease-in both vt-out; } ::view-transition-new(root) { animation: 0.42s var(--out) both vt-in; }
-@keyframes vt-out { to { opacity: 0; transform: scale(1.06); filter: blur(6px); } } @keyframes vt-in { from { opacity: 0; transform: scale(0.97); } }
+::view-transition-old(root) { animation: 0.25s ease-in both fade-out; } ::view-transition-new(root) { animation: 0.35s ease-out both fade-in; }
 
+@media (max-width: 480px) { dialog > header { padding-left: 18px; } dialog .sheet { padding-inline: 16px; } .sheet table { font-size: 14px; } .sheet td, .sheet th { padding: 7px 3px; } .sheet th { font-size: 13px; } }
 @media (max-width: 900px) { #notices { top: calc(var(--hud) + 6px); } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }

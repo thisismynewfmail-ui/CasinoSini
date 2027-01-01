@@ -1,0 +1,29 @@
+/* ---- The Orrery ---- */
+.orrery { position: relative; --brass: linear-gradient(180deg, #f7e3ae, #cfa04f 30%, #7a5220 62%, #e6c377); }
+.orrery .panel { border-color: #cfa04f55; }
+.aligned { padding: 16px 16px 14px; border-radius: 20px; background: rgba(8, 10, 32, 0.72); border: 1px solid #cfa04f55; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.aligned h2 { font-size: 15px; font-weight: 600; color: var(--muted); margin-bottom: 10px; }
+.aligned ul { list-style: none; display: grid; gap: 6px; }
+.aligned li { display: grid; grid-template-columns: auto 1fr; align-items: center; justify-items: end; padding: 3px 12px 3px 6px; border-radius: 12px; border: 1px solid transparent; font: 400 24px/1 var(--num); transition: border-color 0.25s, transform 0.3s var(--spring), box-shadow 0.3s, opacity 0.3s; }
+.aligned li span { display: flex; } .aligned li img { width: 32px; height: 32px; margin-right: -9px; transition: filter 0.3s; } .aligned li b { font-weight: 400; padding-top: 4px; }
+.aligned li.close { border-color: var(--accent2); box-shadow: inset 0 0 22px #ffcf7a33; } .aligned li.close img:nth-child(3) { filter: grayscale(1) brightness(0.5); }
+.aligned li.hit { border-color: var(--accent2); transform: scale(1.1); color: var(--accent2); box-shadow: 0 0 40px #ffcf7a88; }
+.aligned.hunting li:not(.close):not(.hit) { opacity: 0.35; }
+
+.reading { position: absolute; left: 50%; bottom: 2px; transform: translateX(-50%); z-index: 3; list-style: none; display: flex; align-items: center; gap: 24px; padding: 5px 20px; border-radius: 16px; background: linear-gradient(180deg, #141a44f0, #070a22f5); border: 2px solid transparent; background-clip: padding-box; box-shadow: 0 12px 34px #000a; }
+.reading::before { content: ""; position: absolute; inset: -2px; z-index: -1; border-radius: 17px; background: var(--brass); }
+.reading::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 14px; background: linear-gradient(180deg, #161d4c, #070a22); }
+.reading li { position: relative; display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 76px; height: 46px; font: 400 27px/1 var(--num); color: var(--text); }
+.reading li:not(:last-child)::after { content: "×"; position: absolute; right: -17px; top: 11px; color: var(--muted); font-size: 22px; } .reading li:nth-child(3)::after { content: "="; }
+.reading li img { width: 36px; height: 36px; } .reading li b { font-weight: 400; padding-top: 5px; }
+.reading li:empty::before { content: ""; width: 26px; height: 26px; border-radius: 50%; border: 2px dashed #5b6bb0; animation: turn 7s linear infinite; }
+.reading li.sum:empty::before { width: 30px; height: 4px; border: 0; border-radius: 4px; background: #38427e; animation: none; }
+.reading li.in { animation: letter 0.45s var(--spring); } .reading li.sum { min-width: 84px; color: var(--accent2); font-size: 32px; } .reading li.sum.flat { color: #c9d5ff; } .reading li.none { opacity: 0.55; }
+
+@media (max-width: 1180px) { .reading { gap: 20px; padding: 3px 14px; } .reading li { min-width: 62px; height: 42px; font-size: 24px; } .reading li img { width: 30px; height: 30px; } .reading li:not(:last-child)::after { right: -15px; } .aligned { padding: 12px 10px; } .aligned li { font-size: 21px; padding-right: 8px; } .aligned li img { width: 27px; height: 27px; } }
+@media (max-width: 900px) {
+  .aligned { grid-area: 2 / 1; align-self: start; z-index: 2; padding: 0; background: none; border: 0; backdrop-filter: none; -webkit-backdrop-filter: none; } .aligned h2 { display: none; }
+  .aligned ul { grid-auto-flow: column; grid-auto-columns: 1fr; gap: 5px; } .aligned li { grid-template-columns: 1fr; justify-items: center; gap: 2px; padding: 5px 2px 3px; font-size: 18px; background: #080a20b8; border-color: var(--line); } .aligned li img { width: 21px; height: 21px; margin: 0 -4px; } .aligned li b { padding: 0; }
+  .reading { bottom: 8px; gap: 18px; padding: 3px 12px; } .reading li { min-width: 54px; height: 42px; font-size: 23px; gap: 5px; } .reading li img { width: 28px; height: 28px; } .reading li.sum { min-width: 62px; font-size: 27px; } .reading li:not(:last-child)::after { right: -14px; font-size: 19px; }
+}
+@media (max-height: 560px) { .reading li { height: 34px; } }

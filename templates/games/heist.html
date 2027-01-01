@@ -1,0 +1,14 @@
+{% extends "games/_game.html" %}
+{% block stage %}
+<div class="heist" id="heist">
+  <div class="tower">
+    <ol class="alarm" id="alarm" aria-label="Alarm: what the next win is multiplied by">{% for m in [8, 5, 3, 2, 1] %}<li data-m="{{ m }}"><b>×{{ m }}</b></li>{% endfor %}</ol>
+    <div class="locks" id="locks" title="Three vaults open The Vault" role="img" aria-label="No vaults yet">{% for i in range(3) %}<i>{{ ui.icon('vault') }}</i>{% endfor %}</div>
+  </div>
+  <div class="machine" id="machine">
+    <canvas id="reels" role="img" aria-label="Six reels of four symbols"></canvas>
+    <div class="feature" id="feature" hidden><b>The Vault</b><span id="f-count"></span></div>
+  </div>
+  <aside class="haul" aria-label="What this drop has taken"><h2>The take</h2><ol id="take"></ol></aside>
+</div>
+{% endblock %}

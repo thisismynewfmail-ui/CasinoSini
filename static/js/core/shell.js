@@ -4,8 +4,9 @@ import { $, $$, boot, el, icon, chips, fmt, clamp, esc, centre, prefs, calm, ran
 import { tween, wait, sleep, ease, onFrame } from './loop.js';
 import { sound } from './audio.js';
 import * as fx from './fx.js';
-import { scene, setScene, pulse } from './scene.js';
+import { scene, setScene, loadWorld, pulse } from './scene.js';
 import { get, post } from './api.js';
+import { jobProgress, jobsReady, paintJobs } from './jobs.js';
 
 // ---------------------------------------------------------------------------
 // Rolling numbers
@@ -24,7 +25,7 @@ export class Odometer {
     const text = value.toLocaleString('en-US', { minimumFractionDigits: this.decimals, maximumFractionDigits: this.decimals });
     if (text === this.text) return;
     const old = this.text;
-    this.text = text;
+    this.text = text; this.node.style.setProperty('--chars', text.length);
     if (text.length !== old.length) {
       this.node.innerHTML = [...text].map((ch, i) => {
         if (!/\d/.test(ch)) return `<span>${ch}</span>`;
@@ -44,13 +45,14 @@ export class Odometer {
 // ---------------------------------------------------------------------------
 
 export const hud = {
-  shown: 0, state: null, playing: 0,
+  shown: 0, state: null, playing: 0, coming: 0,            // coming: chips still flying towards the balance
 
   init(state) {
     this.odo = new Odometer($('#balance-n'), state.tokens);
     this.shown = state.tokens;
     this.settle(state);
     $('#lamp')?.addEventListener('click', openLamp);
+    $('#jobs-pod')?.addEventListener('click', toggleJobs);
     const s = $('#btn-sound');
     const paint = () => { s.innerHTML = icon(prefs.get('muted') ? 'mute' : 'sound'); s.setAttribute('aria-pressed', String(!prefs.get('muted'))); };
     s?.addEventListener('click', () => { prefs.set('muted', !prefs.get('muted')); sound.click(); });
@@ -68,11 +70,11 @@ export const hud = {
     if (n <= 0) return Promise.resolve();
     const pod = $('#balance'), icon = centre($('#balance .ic'));
     const count = clamp(Math.round(3 + Math.log2(n + 1) * 1.4), 4, 20);
-    let paid = 0;
+    let paid = 0; this.coming += n;
     return new Promise(done => fx.fly(from || { x: innerWidth / 2, y: innerHeight / 2 }, icon, count, {
       each: (i, total) => {
         const due = Math.round(n * (i + 1) / total);
-        this.shown += due - paid; paid = due;
+        this.shown += due - paid; this.coming -= due - paid; paid = due;
         this.odo.set(this.shown); sound.coin(i);
         pod.classList.remove('up'); void pod.offsetWidth; pod.classList.add('up');
         fx.burst(icon.x, icon.y, { n: 3, colors: ['#ffc940', '#fff0b8'], speed: [40, 160], life: [0.2, 0.4], size: [1, 2.5] });
@@ -84,13 +86,14 @@ export const hud = {
   settle(state, { tokens = true } = {}) {
     if (!state) return;
     this.state = state;
-    if (tokens && this.playing <= 0) this.set(state.tokens);
-    const { level, lamp, stats, session, quests_ready } = state;
+    if (tokens && this.playing <= 0) this.set(state.tokens - this.coming);
+    const { level, lamp, stats, session, jobs } = state;
     const rank = $('#rank');
     if (rank) {
       rank.style.setProperty('--p', level.progress);
       rank.firstElementChild.textContent = level.level;
       rank.lastElementChild.textContent = level.title;
+      $('.hud').style.setProperty('--xp', level.progress);
       rank.title = `Rank ${level.level}, ${level.title}. ${fmt(level.need - level.into)} XP to the next.`;
     }
     const streak = $('#streak');
@@ -102,9 +105,17 @@ export const hud = {
       const n = pod.querySelector('.n'); n.hidden = !lamp.ready; n.textContent = lamp.ready;
       pod.title = lamp.ready ? `The lamp is full: ${fmt(lamp.reward)} chips` : `${lamp.name} lamp, ${Math.round(lamp.progress * 100)}% full`;
     }
+    const work = $('#jobs-pod');
+    if (work) {
+      const p = jobProgress(jobs), ready = jobsReady(jobs), n = $('.n', work);
+      if (p > (this.worked ?? p)) { work.classList.remove('up'); void work.offsetWidth; work.classList.add('up'); }
+      this.worked = p; work.style.setProperty('--p', p); work.classList.toggle('full', ready > 0); n.hidden = !ready; n.textContent = ready;
+      work.title = jobs.quests.map(q => `${q.label}: ${q.claimed ? 'collected' : `${q.done} of ${q.target}`}`).join('\n');
+      if (jobsBoard) fillJobs();
+    }
     const net = $('#tonight b');
     if (net) { net.textContent = (session.net > 0 ? '+' : session.net < 0 ? '−' : '') + fmt(Math.abs(session.net)); net.className = session.net > 0 ? 'plus' : ''; }
-    document.dispatchEvent(new CustomEvent('hud', { detail: { state, quests_ready } }));
+    document.dispatchEvent(new CustomEvent('hud', { detail: state }));
   },
 };
 
@@ -144,7 +155,7 @@ export function announce(events) {
   if (!events) return;
   if (events.level_up) notice({ badge: events.level_up.level, title: `Rank ${events.level_up.level}`, text: events.level_up.title, reward: events.level_up.reward, sfx: 'rankUp' });
   events.trophies.forEach(t => notice({ icon: t.icon, title: t.name, text: t.how, reward: t.reward, sfx: 'unlockTrophy' }));
-  events.quests.forEach(q => notice({ icon: 'check', title: 'Quest done', text: `${q}. Collect it in the lobby.`, sfx: 'unlockTrophy' }));
+  events.quests.forEach(q => notice({ icon: 'check', title: 'Job done', text: `${q}. Collect it up in the bar.`, sfx: 'unlockTrophy' }));
   if (events.lamp) notice({ icon: 'lamp', title: 'Your lamp is full', text: 'Tap it, up in the bar.', sfx: 'genie' });
 }
 
@@ -206,6 +217,8 @@ export const go = {
       this.node.classList.add('down'); this.fire();
     });
     addEventListener('keyup', () => this.node.classList.remove('down'));
+    // After a click on a control, the space bar goes back to playing
+    document.addEventListener('click', e => { if (e.detail && e.target.closest('.deck button:not(#go), .seg button')) document.activeElement?.blur(); });
   },
   fire() { if (!overlay && !this.off) this.press(); },
   label(text, sub = '', mark = '') { const html = `${mark}<span>${text}</span>${sub ? `<small>${sub}</small>` : ''}`; if (html !== this.html) this.node.innerHTML = this.html = html; },
@@ -223,7 +236,7 @@ export function toggle(label, { on = false, change, title } = {}) {
 }
 
 export const meter = {
-  clear() { const o = $('#win'); o.textContent = ''; o.className = ''; },
+  clear() { this.run?.stop(); const o = $('#win'); o.textContent = ''; o.className = ''; },
   say(text) { $('#say').textContent = text; },
   async count(n, ms = 500, cool = false) {
     const o = $('#win');
@@ -247,7 +260,7 @@ const letters = text => [...text].map((c, i) => `<span style="--i:${i}">${c === 
 /** The full-screen count-up. Steps through the tiers as the number climbs. */
 export function bigWin(payout, stake, { title, tier, note = '' } = {}) {
   return new Promise(resolve => {
-    const node = el('div', { class: 'big', 'data-tier': tier ?? 0, role: 'dialog', 'aria-label': `${title || 'Big win'}: ${fmt(payout)} chips` });
+    const node = el('div', { class: 'bigwin', 'data-tier': tier ?? 0, role: 'dialog', 'aria-label': `${title || 'Big win'}: ${fmt(payout)} chips` });
     node.innerHTML = `<h2>${letters(title || TIERS[0][1])}</h2><output>${icon('chip')}<span>0</span></output><em>${note}</em>`;
     document.body.append(node); overlay = node;
     const out = $('output span', node), x = payout / stake;
@@ -336,6 +349,43 @@ async function openLamp() {
 }
 
 // ---------------------------------------------------------------------------
+// Tonight's jobs, from inside a game
+// ---------------------------------------------------------------------------
+
+/** Collect a job, or the match on top of all three, wherever the board is showing. */
+export async function collect(id, from) {
+  from.disabled = true;
+  const at = centre(from), r = await post('/api/quests/claim', { id });
+  if (!r.ok) { say(r.error); from.disabled = false; return; }
+  const big = id === 'match';
+  sound[big ? 'fanfare' : 'win'](big ? 2 : 3); pulse(big ? 1 : 0.5);
+  fx.ring(at.x, at.y, { end: big ? 460 : 240, color: '#ffc940', width: 16 }); fx.fountain(at.x, at.y, big ? 70 : 24);
+  if (big) { fx.confetti(140); fx.shake(0.4); }
+  fx.pop(at.x, at.y - 20, `+${fmt(r.reward)}`, big ? 'big' : '');
+  hud.settle(r.state, { tokens: false });
+  await hud.earn(r.reward, at); hud.settle(r.state);
+}
+
+let jobsBoard = null;
+const fillJobs = () => paintJobs($('ol', jobsBoard), $('.match', jobsBoard), hud.state.jobs, { collect, here: boot.game, visit: id => { location.href = `/game/${id}`; } });
+function toggleJobs() {
+  sound.click();
+  if (jobsBoard) { closeJobs(); return; }
+  jobsBoard = el('section', { class: 'jobsheet plate', 'aria-label': "Tonight's jobs", 'data-keys': true, html: '<h2>Three jobs for tonight</h2><ol class="jobs"></ol><div class="match"></div>' });
+  document.body.append(jobsBoard); fillJobs();
+  $('#jobs-pod').setAttribute('aria-expanded', 'true');
+  setTimeout(() => addEventListener('pointerdown', outside), 0); addEventListener('keydown', escape);
+}
+const outside = e => { if (!e.target.closest('.jobsheet, #jobs-pod')) closeJobs(); };
+const escape = e => { if (e.key === 'Escape') closeJobs(); };
+function closeJobs() {
+  const node = jobsBoard; jobsBoard = null;
+  removeEventListener('pointerdown', outside); removeEventListener('keydown', escape);
+  $('#jobs-pod').setAttribute('aria-expanded', 'false');
+  node?.classList.add('leaving'); setTimeout(() => node?.remove(), 260);
+}
+
+// ---------------------------------------------------------------------------
 // Dialogs
 // ---------------------------------------------------------------------------
 
@@ -352,14 +402,14 @@ export function dialog(title, html, onClose) {
 let sheet = null;
 /** The odds sheet for this game. html may be a function, read when opened. */
 export function setOdds(title, html) { sheet = { title, html }; }
-export const openOdds = () => sheet && dialog(sheet.title, typeof sheet.html === 'function' ? sheet.html() : sheet.html);
+export const openOdds = () => sheet && dialog(sheet.title, `${typeof sheet.html === 'function' ? sheet.html() : sheet.html}<p>Fractions of a chip are saved up and paid once they make a whole one.</p>`);
 
 function openMenu() {
   const s = hud.state.session, mins = Math.floor(s.elapsed_sec / 60);
   const slider = (key, label) => `<label class="field"><span>${label}</span><input type="range" min="0" max="100" value="${prefs.get(key) * 100}" data-key="${key}" style="--v:${prefs.get(key) * 100}%"></label>`;
   const d = dialog('Settings', `
     ${sheet ? '<button class="btn hot" data-odds>How this game pays</button>' : ''}
-    <div>${slider('sfx', 'Effects volume')}${slider('music', 'Music volume')}
+    <div><div class="field mute"><span>Sound</span><div class="seg" data-sound><button data-v="on">On</button><button data-v="off">Off</button></div></div>${slider('sfx', 'Effects volume')}${slider('music', 'Music volume')}
       <div class="field" style="margin-top:12px"><span>Visual effects</span><div class="seg" data-fx><button data-v="full">Full</button><button data-v="light">Light</button></div></div></div>
     <div><h3>Since you signed in</h3><div class="trio">
       <div><b>${s.net > 0 ? '+' : s.net < 0 ? '−' : ''}${fmt(Math.abs(s.net))}</b><span>chips won or lost</span></div>
@@ -368,7 +418,8 @@ function openMenu() {
     <p>Space plays. M mutes.</p>`);
   $$('input[type=range]', d).forEach(i => i.addEventListener('input', () => { i.style.setProperty('--v', `${i.value}%`); prefs.set(i.dataset.key, i.value / 100); if (prefs.get('muted')) prefs.set('muted', false); }));
   $('[data-key=sfx]', d).addEventListener('change', () => sound.win(1));
-  const paint = () => $$('[data-fx] button', d).forEach(b => b.setAttribute('aria-pressed', String((b.dataset.v === 'light') === calm())));
+  const paint = () => { $$('[data-fx] button', d).forEach(b => b.setAttribute('aria-pressed', String((b.dataset.v === 'light') === calm()))); $$('[data-sound] button', d).forEach(b => b.setAttribute('aria-pressed', String((b.dataset.v === 'off') === prefs.get('muted')))); };
+  $$('[data-sound] button', d).forEach(b => b.addEventListener('click', () => { prefs.set('muted', b.dataset.v === 'off'); paint(); sound.click(); }));
   $$('[data-fx] button', d).forEach(b => b.addEventListener('click', () => { prefs.set('effects', b.dataset.v); paint(); sound.click(); }));
   paint();
   $('[data-odds]', d)?.addEventListener('click', () => { d.close(); openOdds(); });
@@ -411,9 +462,9 @@ export function refused(r) {
 // Start-up
 // ---------------------------------------------------------------------------
 
+/** Bring a page to life. Without a world, the page paints its own background and picks its own music. */
 export function start(world, { onPress, game } = {}) {
-  setScene(world);
-  sound.score.play(world);
+  if (world) { setScene(world); loadWorld(world).then(w => sound.score.play(w.music)); }
   if (boot.state) hud.init(boot.state);
   if (game) { bet.init(game, boot.min_bet); go.init(onPress); }
   document.addEventListener('pointerover', e => { const b = e.target.closest?.('button, .btn, .go, a.pod'); if (b && !b.contains(e.relatedTarget)) sound.hover(); });

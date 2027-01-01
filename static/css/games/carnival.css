@@ -1,0 +1,38 @@
+/* ---- Carnival Six ---- */
+.fair { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%; min-height: 0; }
+.fair .space { min-height: 0; }
+.counter { position: relative; z-index: 2; justify-self: center; display: grid; grid-template-columns: repeat(6, minmax(0, 148px)); gap: 10px; padding: 16px 20px 14px; border-radius: 22px 22px 14px 14px;
+  background: repeating-linear-gradient(90deg, #0003 0 1px, transparent 1px 148px), repeating-linear-gradient(91deg, #ffffff07 0 3px, transparent 3px 9px), linear-gradient(180deg, #a5502a, #6a2a14 16%, #3b140b);
+  box-shadow: 0 -2px 0 #ffcf9a, 0 -14px 44px #ff6a3d55, inset 0 3px 0 #ffb98a88, inset 0 -12px 30px #0009; }
+.counter::before { content: ""; position: absolute; left: 10px; right: 10px; top: -13px; height: 20px; border-radius: 10px 10px 4px 4px; background: repeating-linear-gradient(90deg, #f7ecd9 0 26px, #e0213f 26px 52px); box-shadow: inset 0 -6px 8px #0006, inset 0 2px 0 #fff9, 0 5px 12px #0008; }
+
+.spot { --c: #3f9bff; position: relative; display: grid; justify-items: start; align-content: space-between; height: 116px; padding: 10px 8px 11px 15px; border-radius: 16px; color: #fff; text-align: left; isolation: isolate; user-select: none; -webkit-user-select: none; touch-action: manipulation;
+  background: radial-gradient(120% 90% at 50% 0, color-mix(in srgb, var(--c) 78%, #fff 10%), color-mix(in srgb, var(--c) 72%, #08021a) 70%); border: 2px solid color-mix(in srgb, var(--c) 55%, #fff); box-shadow: 0 5px 0 color-mix(in srgb, var(--c) 45%, #000), 0 12px 22px #0008, inset 0 2px 0 #ffffff66; transition: transform 0.12s, filter 0.3s, box-shadow 0.3s, opacity 0.3s; }
+.spot:hover { filter: brightness(1.1); } .spot:active, .spot.press { transform: translateY(4px); box-shadow: 0 1px 0 color-mix(in srgb, var(--c) 45%, #000), 0 6px 12px #0008, inset 0 2px 0 #ffffff66; }
+.spot b { font: 400 58px/0.9 var(--num); text-shadow: 0 3px 0 color-mix(in srgb, var(--c) 40%, #000), 0 0 24px #0006; padding-top: 6px; }
+.spot small { font-size: 13.5px; font-weight: 600; color: #ffffffd9; }
+.spot .pile { position: absolute; right: 35px; bottom: 54px; width: 0; height: 0; z-index: 2; } .spot .sum { position: absolute; z-index: 3; right: 8px; bottom: 8px; min-width: 50px; text-align: center; padding: 4px 9px 1px; border-radius: 9px; background: #0b0418e6; color: var(--gold); font: 400 18px/1 var(--num); opacity: 0; transition: opacity 0.2s; } .spot.on .sum { opacity: 1; }
+.disc { --d: #ff4f7a; position: absolute; left: -23px; top: calc(var(--i) * -5px - 15px); width: 46px; height: 30px; border-radius: 50%; background: radial-gradient(50% 50%, var(--d) 0 42%, #fff8 43% 47%, var(--d) 48% 68%, transparent 69%), repeating-conic-gradient(#fff 0 18deg, var(--d) 18deg 60deg); box-shadow: 0 5px 0 color-mix(in srgb, var(--d) 50%, #000), 0 8px 10px #0007; animation: plop 0.26s cubic-bezier(0.5, 0, 0.9, 0.6); }
+@keyframes plop { from { transform: translateY(-120px) rotate(-22deg); opacity: 0.2; } 82% { transform: none; } 91% { transform: translateY(-4px); } }
+.counter.live .spot { pointer-events: none; } .counter.called .spot:not(.hit) { filter: saturate(0.4) brightness(0.55); }
+.spot.hit { z-index: 2; transform: translateY(-9px) scale(1.06); box-shadow: 0 14px 0 color-mix(in srgb, var(--c) 45%, #000), 0 0 70px var(--c), inset 0 2px 0 #fff; animation: called 0.5s 3 alternate ease-in-out; } @keyframes called { to { filter: brightness(1.35); } }
+.spot.swept .disc { animation: swept 0.34s ease-in forwards; } @keyframes swept { to { transform: translateY(-26px) scale(0.5); opacity: 0; } }
+.counter.boost .spot { border-color: #ffe08a; animation: hot 0.9s calc(var(--n) * 0.07s) infinite alternate; } @keyframes hot { to { box-shadow: 0 5px 0 color-mix(in srgb, var(--c) 45%, #000), 0 0 36px #ffb02e, inset 0 2px 0 #fff; } }
+.spot .worth { position: absolute; z-index: 4; top: -15px; right: -8px; padding: 5px 9px 2px; border-radius: 10px; font: 400 21px/1 var(--num); color: #2b1100; background: linear-gradient(180deg, #fff3c4, #ffb52e); box-shadow: 0 4px 14px #0009, 0 0 22px #ffb52e; animation: letter 0.5s var(--spring); }
+
+.rack { display: flex; grid-template-columns: none; align-items: center; gap: 4px; padding: 0 9px; }
+.rack button.coin { position: relative; width: 48px; height: 48px; flex: none; border-radius: 50%; color: #fff; font: 400 17px/1 var(--num); padding-top: 3px; text-shadow: 0 1px 2px #000a; background: radial-gradient(50% 50%, var(--d) 0 56%, #ffffffa6 57% 61%, transparent 62%), repeating-conic-gradient(#fff 0 20deg, var(--d) 20deg 60deg); box-shadow: 0 4px 0 color-mix(in srgb, var(--d) 50%, #000), 0 7px 12px #0008; transition: transform 0.25s var(--spring), filter 0.2s; }
+.rack button.coin:hover { color: #fff; filter: brightness(1.12); } .rack button.coin[aria-pressed="true"] { transform: translateY(-9px) scale(1.12); box-shadow: 0 9px 0 color-mix(in srgb, var(--d) 50%, #000), 0 0 26px var(--d); } .rack button.coin:disabled { opacity: 0.35; }
+
+.lately { position: absolute; z-index: 2; left: 18px; top: 12px; list-style: none; display: grid; grid-template-columns: repeat(3, 46px); gap: 7px; }
+.lately li { position: relative; height: 40px; display: grid; place-items: center; padding-top: 3px; border-radius: 12px; font: 400 22px/1 var(--num); color: #fff; background: linear-gradient(180deg, color-mix(in srgb, var(--c) 82%, #fff), var(--c)); box-shadow: inset 0 1px 0 #fff6, 0 4px 12px #0007; text-shadow: 0 1px 2px #0008; } .lately li:first-child { animation: letter 0.45s var(--spring); outline: 2px solid #fff; outline-offset: 2px; } .lately li sup { position: absolute; right: -5px; top: -7px; padding: 4px 5px 1px; border-radius: 7px; background: #ffc940; color: #2b1100; font: 400 13px/1 var(--num); text-shadow: none; }
+
+@media (max-width: 1180px) { .spot { height: 104px; } .spot b { font-size: 48px; } .rack button.coin { width: 42px; height: 42px; font-size: 15px; } }
+@media (max-width: 900px) {
+  .counter { width: calc(100% - 12px); grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px 8px; padding: 14px 10px 10px; } .spot { height: 86px; border-radius: 13px; } .spot b { font-size: 42px; } .spot small { font-size: 12.5px; }
+  .spot { padding: 5px 6px 8px 13px; } .spot .pile { right: 28px; bottom: 44px; } .spot .sum { right: 6px; bottom: 6px; font-size: 16px; min-width: 36px; padding: 3px 7px 1px; } .disc { width: 38px; height: 25px; left: -19px; }
+  .lately { left: 10px; right: 10px; top: 4px; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 36px; overflow: hidden; gap: 5px; padding: 8px 2px 4px; } .lately li { height: 30px; font-size: 17px; border-radius: 9px; } .lately li sup { font-size: 11px; right: -3px; top: -6px; }
+  .rack { gap: 2px; padding: 0 6px; } .rack button.coin { width: 39px; height: 39px; font-size: 14px; } .rack button.coin:nth-of-type(n + 5) { display: none; }
+}
+@media (max-width: 420px) { .rack button.coin { width: 37px; height: 37px; } }
+@media (max-height: 700px) and (min-width: 901px) { .spot { height: 88px; } .spot b { font-size: 40px; } .counter { padding-top: 13px; } .spot .pile { bottom: 42px; right: 30px; } .spot .sum { font-size: 16px; bottom: 6px; min-width: 42px; } }

@@ -7,10 +7,10 @@ import datetime
 import hashlib
 import random
 import time
-from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from .games import GAMES
+from .games.core import Quest, Round, Trophy
 from .store import EMPTY_STATS
 
 
@@ -131,31 +131,29 @@ def claim_bonus(rec: Dict[str, Any], casino: Dict[str, Any]) -> Optional[int]:
 # ---------------------------------------------------------------------------
 # Quests, and the house match on top of them
 # ---------------------------------------------------------------------------
-# One quest is drawn from each row every day, the same three all day long.
-# (id, label, icon, counter, target, reward, game to open)
+# One quest is drawn from each row every day, the same three all day long. Games add
+# their own to these.
 
-QUEST_ROWS = [
-    [
-        ("tour", "Play 3 different games", "compass", "games", 3, 120, None),
-        ("rounds", "Play 15 rounds", "dice", "rounds", 15, 120, None),
-        ("drops", "Drop 15 crystals", "crystal", "drops", 15, 120, "plinko"),
-        ("reels", "Spin Genie's Gold 20 times", "lamp", "reels", 20, 120, "geniesgold"),
-        ("gems", "Uncover 15 gems", "gem", "gems", 15, 120, "mines"),
-    ],
-    [
-        ("wins", "Win 6 rounds", "trophy", "wins", 6, 180, None),
-        ("crash2", "Cash out at 2× or higher, 3 times", "rocket", "crash_2x", 3, 180, "crash"),
-        ("mines5", "Bank a round with 5 gems", "gem", "mines_5", 1, 180, "mines"),
-        ("blessing", "Get 2 Genie's Blessings", "lamp", "blessings", 2, 180, "geniesgold"),
-        ("wheel2", "Land 2× or better on the wheel, twice", "wheel", "wheel_2x", 2, 180, "wheel"),
-    ],
-    [
-        ("streak3", "Win 3 in a row", "flame", "streak_3", 1, 250, None),
-        ("ten", "Land a 10× win in any game", "star", "pay_10", 1, 250, None),
-        ("crash5", "Cash out at 5× or higher", "rocket", "crash_5x", 1, 250, "crash"),
-        ("plinko5", "Land two crystals on 5× or better", "crystal", "plinko_5x", 2, 250, "plinko"),
-    ],
-]
+QUEST_REWARDS = (120, 180, 250)
+HOUSE_QUESTS = (
+    Quest("tour", "Play 3 different games", "compass", "games", 3, 0),
+    Quest("rounds", "Play 15 rounds", "dice", "rounds", 15, 0),
+    Quest("wins", "Win 6 rounds", "trophy", "wins", 6, 1),
+    Quest("explore", "Play 5 different games", "compass", "games", 5, 1),
+    Quest("streak3", "Win 3 in a row", "flame", "streak_3", 1, 2),
+    Quest("ten", "Land a 10× win in any game", "star", "pay_10", 1, 2),
+)
+
+
+def _quest_rows() -> List[List[tuple]]:
+    """(quest, game to open) for each level of difficulty."""
+    rows: List[List[tuple]] = [[], [], []]
+    for quest in HOUSE_QUESTS:
+        rows[quest.row].append((quest, None))
+    for game in GAMES.values():
+        for quest in game.quests:
+            rows[quest.row].append((quest, game.id))
+    return rows
 
 
 def _day(rec: Dict[str, Any]) -> Dict[str, Any]:
@@ -166,20 +164,23 @@ def _day(rec: Dict[str, Any]) -> Dict[str, Any]:
     return day
 
 
-def _todays_quests(rec: Dict[str, Any], date: str) -> List[tuple]:
-    seed = hashlib.sha256(f"{date}:{rec['username']}".encode()).hexdigest()
-    pick = random.Random(seed)
-    return [pick.choice(row) for row in QUEST_ROWS]
+def _todays_quests(rec: Dict[str, Any], day: Dict[str, Any]) -> List[tuple]:
+    rows = _quest_rows()
+    known = {quest.id: (quest, game) for row in rows for quest, game in row}
+    if not all(qid in known for qid in day.get("quests") or [None]):
+        pick = random.Random(hashlib.sha256(f"{day['date']}:{rec['username']}".encode()).hexdigest())
+        day["quests"] = [pick.choice(row)[0].id for row in rows]
+    return [known[qid] for qid in day["quests"]]
 
 
 def quest_state(rec: Dict[str, Any]) -> Dict[str, Any]:
     day = _day(rec)
     quests = []
-    for qid, label, icon, counter, target, reward, game in _todays_quests(rec, day["date"]):
-        done = min(target, int(day["counts"].get(counter, 0)))
-        quests.append({"id": qid, "label": label, "icon": icon, "target": target, "done": done,
-                       "reward": reward, "game": game, "complete": done >= target,
-                       "claimed": qid in day["claimed"]})
+    for quest, game in _todays_quests(rec, day):
+        done = min(quest.target, int(day["counts"].get(quest.counter, 0)))
+        quests.append({"id": quest.id, "label": quest.label, "icon": quest.icon, "target": quest.target,
+                       "done": done, "reward": QUEST_REWARDS[quest.row], "game": game,
+                       "complete": done >= quest.target, "claimed": quest.id in day["claimed"]})
     earned = sum(q["reward"] for q in quests if q["claimed"])
     return {
         "quests": quests,
@@ -215,85 +216,34 @@ def claim_match(rec: Dict[str, Any]) -> Optional[int]:
 # Trophies
 # ---------------------------------------------------------------------------
 
-@dataclass
-class Round:
-    game: str
-    bet: int
-    payout: int
-    pay: float
-    rec: Dict[str, Any]
-    stats: Dict[str, Any]
-    facts: Dict[str, int] = field(default_factory=dict)
-
-    @property
-    def won(self) -> bool:
-        return self.payout > self.bet
-
-    def plays(self, game: str) -> int:
-        return int((self.rec.get("stats_by_game") or {}).get(game, {}).get("plays") or 0)
-
-
-@dataclass(frozen=True)
-class Trophy:
-    id: str
-    name: str
-    how: str
-    icon: str
-    reward: int
-    test: Callable[[Round], bool]
-
-
-TROPHIES = [
-    Trophy("lamp", "Rub the Lamp", "Spin Genie's Gold", "lamp", 50, lambda r: r.game == "geniesgold"),
-    Trophy("blessed", "Blessed", "Receive a Genie's Blessing", "sparkle", 100,
-           lambda r: r.facts.get("blessings", 0) > 0),
-    Trophy("wishes", "Three Wishes", "Set off free spins on Genie's Gold", "star", 200,
-           lambda r: r.facts.get("wish", 0) > 0),
-    Trophy("jackpot", "Jackpot", "Win any progressive jackpot", "crown", 500,
-           lambda r: r.facts.get("jackpot", 0) > 0),
-    Trophy("liftoff", "Liftoff", "Cash out of Aether Crash", "rocket", 50,
-           lambda r: r.game == "crash" and r.payout > 0),
-    Trophy("strato", "Stratosphere", "Cash out at 5× or higher", "rocket", 150,
-           lambda r: r.game == "crash" and r.pay >= 5),
-    Trophy("moonshot", "Moonshot", "Cash out at 10× or higher", "moon", 300,
-           lambda r: r.game == "crash" and r.pay >= 10),
-    Trophy("deepspace", "Deep Space", "Cash out at 25× or higher", "planet", 750,
-           lambda r: r.game == "crash" and r.pay >= 25),
-    Trophy("prospector", "Prospector", "Bank a round of Gem Mines", "gem", 50,
-           lambda r: r.game == "mines" and r.payout > 0),
-    Trophy("steady", "Steady Hands", "Bank a round with 10 gems", "gem", 250,
-           lambda r: r.game == "mines" and r.payout > 0 and r.facts.get("gems", 0) >= 10),
-    Trophy("sweep", "Clean Sweep", "Uncover every gem on the board", "diamond", 1000,
-           lambda r: r.facts.get("sweep", 0) > 0),
-    Trophy("drop", "First Drop", "Drop a crystal", "crystal", 50, lambda r: r.game == "plinko"),
-    Trophy("hail", "Hailstorm", "Drop 100 crystals", "crystal", 250, lambda r: r.plays("plinko") >= 100),
-    Trophy("edge", "Edge Case", "Land a crystal in an outside slot", "target", 750,
-           lambda r: r.facts.get("edge", 0) > 0),
-    Trophy("stage", "Centre Stage", "Hit a wheel's top prize", "wheel", 200,
-           lambda r: r.facts.get("wheel_top", 0) > 0),
-    Trophy("tour", "Grand Tour", "Play all five games", "compass", 200,
+HOUSE_TROPHIES = (
+    Trophy("tour", "Grand Tour", "Play every game on the street", "compass", 500,
            lambda r: all(r.plays(g) for g in GAMES)),
     Trophy("roll", "On a Roll", "Win 5 in a row", "flame", 250, lambda r: r.stats["streak"] >= 5),
     Trophy("inferno", "Inferno", "Win 8 in a row", "flame", 1000, lambda r: r.stats["streak"] >= 8),
     Trophy("fifty", "Lightning Strike", "Land a 50× win in any game", "bolt", 500, lambda r: r.pay >= 50),
-    Trophy("ten", "Made It", "Reach rank 10", "crown", 500,
-           lambda r: level_state(r.stats)["level"] >= 10),
-]
+    Trophy("ten", "Made It", "Reach rank 10", "crown", 500, lambda r: level_state(r.stats)["level"] >= 10),
+)
+
+
+def _trophy_owners() -> List[tuple]:
+    """(trophy, game it belongs to) for everything on the wall."""
+    return [(t, game.id) for game in GAMES.values() for t in game.trophies] + [(t, None) for t in HOUSE_TROPHIES]
+
+
+def trophies() -> List[Trophy]:
+    return [t for t, _ in _trophy_owners()]
 
 
 def trophy_state(rec: Dict[str, Any]) -> List[Dict[str, Any]]:
     won = rec.get("trophies") or {}
     return [{"id": t.id, "name": t.name, "how": t.how, "icon": t.icon, "reward": t.reward,
-             "won": won.get(t.id)} for t in TROPHIES]
+             "game": game, "won": won.get(t.id)} for t, game in _trophy_owners()]
 
 
 # ---------------------------------------------------------------------------
 # Settling
 # ---------------------------------------------------------------------------
-
-def take_bet(rec: Dict[str, Any], amount: int) -> None:
-    rec["tokens"] = int(rec.get("tokens") or 0) - amount
-
 
 def settle(rec: Dict[str, Any], game: str, bet: int, payout: int, pay: float,
            casino: Dict[str, Any], facts: Optional[Dict[str, int]] = None,
@@ -302,10 +252,11 @@ def settle(rec: Dict[str, Any], game: str, bet: int, payout: int, pay: float,
 
     ``bet`` is what the round cost. A return above it is a win, equal is a push,
     anything less is a loss. ``bonus_round`` marks free spins: they pay, but the
-    spin that set them off was already counted. That spin isn't a loss either.
+    spin that set them off was already counted. A ``pending`` fact says more is
+    still to come from this round, so it isn't a loss yet.
     """
     facts = dict(facts or {})
-    lost = payout < bet and not bonus_round and not facts.get("wish")
+    lost = payout < bet and not bonus_round and not facts.pop("pending", 0)
     stats = stats_of(rec)
     # Ranks reached before rank rewards existed are already in the past.
     rec.setdefault("level_paid", level_state(stats)["level"])
@@ -353,7 +304,7 @@ def settle(rec: Dict[str, Any], game: str, bet: int, payout: int, pay: float,
 
     this = Round(game, bet, payout, pay, rec, stats, facts)
     cabinet = rec.setdefault("trophies", {})
-    for t in TROPHIES:
+    for t in trophies():
         if t.id not in cabinet and t.test(this):
             cabinet[t.id] = int(time.time())
             rec["tokens"] += t.reward

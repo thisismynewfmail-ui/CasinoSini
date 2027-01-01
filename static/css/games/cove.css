@@ -1,0 +1,23 @@
+/* ---- Pirate's Cove ---- */
+.ashore { position: relative; }
+.ashore .panel { background: rgba(4, 20, 30, 0.74); border-color: #7ff5ef2e; transition: transform 0.55s var(--out), opacity 0.35s; } .ashore.live .panel { transform: translateX(-118%); opacity: 0; pointer-events: none; }
+.worth { list-style: none; display: grid; gap: 3px; } .worth li { display: grid; grid-template-columns: 30px 1fr auto; align-items: center; gap: 10px; font: 400 18px/1 var(--num); } .worth img { width: 30px; height: 30px; display: block; } .worth b { font-weight: 400; padding-top: 3px; } .worth small { font: 600 14px var(--ui); color: var(--muted); } .worth li.none { opacity: 0.35; }
+
+.purse { position: absolute; left: 0; right: 0; top: 0; height: var(--sky, 40%); display: grid; place-content: center; justify-items: center; text-align: center; pointer-events: none; z-index: 2; }
+.purse > * { grid-column: 1; }
+.purse .name { font: 400 clamp(56px, 8.4vw, 124px)/0.9 "Logo cove", var(--tale); color: transparent; background: linear-gradient(180deg, #ffffff 8%, #b9fff8 34%, #3fe8e0 62%, #0f8a92 92%); -webkit-background-clip: text; background-clip: text; padding: 0 0.12em 0.08em; filter: drop-shadow(0 3px 0 #04323a) drop-shadow(0 8px 0 #0008) drop-shadow(0 0 34px #3fe8e099); animation: hover 5s ease-in-out infinite; transition: opacity 0.35s, scale 0.5s var(--out); grid-row: 1; }
+#hold { grid-row: 1; font: 400 clamp(70px, 10vw, 150px)/0.9 var(--num); color: #fff; text-shadow: 0 5px 0 #04222ccc, 0 0 50px color-mix(in srgb, var(--heat, #3fe8e0) 80%, transparent); opacity: 0; scale: 0.6; transition: opacity 0.3s, scale 0.5s var(--spring); }
+.sum { grid-row: 2; min-height: 34px; font: 400 clamp(22px, 2.3vw, 32px)/1.1 var(--num); color: #cfeef0; text-shadow: 0 2px 0 #000a; } .sum i { font-style: normal; color: var(--c, var(--accent)); display: inline-block; animation: landed 0.5s var(--spring); } @keyframes landed { from { transform: translateY(-34px) scale(2); opacity: 0; } }
+.live .purse .name { opacity: 0; scale: 1.25; } .live #hold, .settled #hold { opacity: 1; scale: 1; } .settled .purse .name { opacity: 0; }
+.purse.bump #hold { animation: bumped 0.5s var(--spring); } @keyframes bumped { 0% { transform: scale(1); } 35% { transform: scale(1.22); } 100% { transform: none; } }
+.purse.lost #hold { color: #ff9a7e; animation: sunk 0.9s var(--out) forwards; } @keyframes sunk { to { transform: translateY(0.18em) rotate(-4deg) scale(0.86); opacity: 0.5; } }
+
+#spots { position: absolute; inset: 0; pointer-events: none; } #spots button { position: absolute; left: 0; top: 0; border-radius: 50%; } .live #spots button:not([disabled]) { pointer-events: auto; }
+#spots button:focus-visible { outline: 3px solid var(--accent-hi); outline-offset: 0; }
+#go[aria-disabled="true"] { animation: none; }
+
+@media (max-width: 900px) {
+  .worth { display: none; } .ashore.live { grid-template-rows: minmax(0, 1fr); } .ashore.live .panel { display: none; } .ashore.live .space { grid-area: 1 / 1; }
+  .ashore:not(.live) .purse { top: 56px; height: calc(var(--sky) - 56px); } .purse .name { font-size: 15.5vw; } .live .purse, .settled .purse { justify-content: start; justify-items: start; padding-left: 16px; text-align: left; } #hold { font-size: 17vw; } .sum { font-size: 20px; min-height: 24px; }
+}
+@media (max-height: 700px) and (min-width: 901px) { .worth { gap: 0; } .worth img { width: 24px; height: 24px; } .worth li { font-size: 16px; } }

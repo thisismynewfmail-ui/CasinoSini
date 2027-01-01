@@ -1,34 +1,11 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Neon Casino · Restricted</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='css/design-system.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/casino.css') }}">
-</head>
-<body>
-
-<div class="casino-bg" aria-hidden="true"></div>
-
-<div class="forbidden-frame">
-    <div class="window forbidden-window">
-        <div class="window-title">
-            <span class="ico"></span>
-            <span class="label">Restricted area</span>
-            <div class="controls">
-                <a href="/lobby" class="ctrl close" title="Back to lobby" style="text-decoration:none;">&times;</a>
-            </div>
-        </div>
-        <div class="window-body">
-            <h1>Off-limits</h1>
-            <p>The admin console is for house staff only — your account doesn't have the keys.</p>
-            <p style="margin-top: 22px;">
-                <a class="btn primary" href="/lobby" style="text-decoration:none;">&#8592; Back to the lobby</a>
-            </p>
-        </div>
-    </div>
-</div>
-
-</body>
-</html>
+{% extends "_layout.html" %}
+{% block kind %}front{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/front.css">{% endblock %}
+{% block body %}
+<main class="stop">
+  <h1>{{ title or 'Staff only' }}</h1>
+  <p>{{ text or "This door opens for admins. Ask the person who runs the casino if you need in." }}</p>
+  <a class="go" href="/lobby">Back to the Strip</a>
+</main>
+{% endblock %}
+{% block script %}<script type="module">import { setScene, scene } from '/static/js/core/scene.js'; setScene('city'); scene.params = [0.7, 0, 0, 0];</script>{% endblock %}

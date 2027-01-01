@@ -1,0 +1,6 @@
+/* ---- Abyss ---- */
+.mult b { text-shadow: 0 5px 0 #00122ecc, 0 0 20px #00122e, 0 0 80px color-mix(in srgb, var(--heat, #3aa0ff) 75%, transparent); }
+.mult > span { text-shadow: 0 1px 0 #00122e, 0 0 12px #00122e, 0 0 22px #00122e; }
+.depth { font-weight: 600; font-size: 18px; color: #cfe8ff; text-shadow: 0 0 12px #00122e, 0 1px 0 #00122e; opacity: 0; transition: opacity 0.3s; margin-top: -2px; } .up .depth { opacity: 1; } .depth b { font: 400 34px/1 var(--num); color: var(--accent2); text-shadow: 0 0 22px #7dffd888, 0 2px 0 #00122e; }
+.flight:not(.up) .mult > span { margin-top: 10px; }
+@media (max-width: 900px) { .depth b { font-size: 28px; } .depth { font-size: 16px; } }

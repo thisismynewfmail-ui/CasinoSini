@@ -1,22 +1,17 @@
 """The API, end to end, against a throwaway data folder."""
 import json
 import os
-import shutil
-import tempfile
+import random
 import threading
 import time
 import unittest
 from unittest import mock
 
-os.environ["CASINO_DATA_DIR"] = tempfile.mkdtemp(prefix="casino-test-")
-
-from app import economy, games, server, store  # noqa: E402
+from app import economy, server, store
+from app.games import GAMES, chips, crash, geniesgold, mines, plinko, wheel
+from app.table import Table
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-
-def tearDownModule():
-    shutil.rmtree(store.DATA_DIR, ignore_errors=True)
 
 
 class Casino(unittest.TestCase):
@@ -88,12 +83,21 @@ class Accounts(Casino):
         self.assertNotIn("board", self.get("/api/me")["user"])
 
     def test_pages(self):
-        for url in ("/lobby", *(f"/game/{g}" for g in games.GAMES)):
+        for url in ("/lobby", *(f"/game/{g}" for g in GAMES)):
             self.assertEqual(self.web.get(url).status_code, 200, url)
         self.assertEqual(self.web.get("/game/nope").status_code, 404)
+        self.assertEqual(self.web.post("/api/play/nope", json={}).status_code, 404)
+        self.assertEqual(self.web.post("/api/play/mines/peek", json={}).status_code, 404)
         out = self.app.test_client()
         self.assertEqual(out.get("/login").status_code, 200)
         self.assertEqual(out.get("/lobby").status_code, 302)
+
+    def test_lost_visitors_get_a_page_and_scripts_get_json(self):
+        r = self.web.get("/nowhere")
+        self.assertEqual(r.status_code, 404)
+        self.assertIn("Wrong turn", r.get_data(as_text=True))
+        r = self.web.get("/api/nowhere")
+        self.assertEqual((r.status_code, r.get_json()["ok"]), (404, False))
 
     def test_bad_usernames_stay_in_their_folder(self):
         r = self.call(self.app.test_client(), "/api/signup", username="..", username2="..", name="x",
@@ -120,13 +124,13 @@ class Bets(Casino):
                 r = self.post(url, bet=10, **extra)
                 e = r["events"]
                 rewards = sum(t["reward"] for t in e["trophies"]) + (e["level_up"] or {}).get("reward", 0)
-                self.assertEqual(r["payout"], games.chips(10, r["pay"]))
+                self.assertEqual(r["payout"], chips(10, r["pay"]))
                 self.assertEqual(self.chips(), before - 10 + r["payout"] + rewards)
                 self.assertEqual(r["state"]["tokens"], self.chips())
 
     def test_partial_return_is_a_loss_and_even_money_is_a_push(self):
         def spin(pay):
-            with mock.patch.object(games, "wheel_spin", return_value={"segment": 0, "rest": .5, "pay": pay}):
+            with mock.patch.object(wheel, "spin", return_value={"segment": 0, "rest": .5, "pay": pay}):
                 return self.post("/api/play/wheel", bet=10)["state"]["stats"]
         s = spin(2); self.assertEqual((s["wins"], s["losses"], s["streak"]), (1, 0, 1))
         s = spin(1); self.assertEqual((s["wins"], s["losses"], s["streak"]), (1, 0, 1))
@@ -147,12 +151,30 @@ class Bets(Casino):
         self.assertEqual((s["games_played"], s["total_wagered"]), (60, 600))
 
 
+class Fractions(unittest.TestCase):
+    """Whole chips only, and still exact: what is rounded off one payout is added to a later one."""
+
+    def test_nothing_is_lost_or_made(self):
+        table, rng, owed, paid = Table({}, {}, GAMES["plinko"]), random.Random(4), 0.0, 0
+        for _ in range(4000):
+            bet, pay = rng.choice([5, 7, 10, 33]), rng.choice([0.3, 0.5, 1.07, 1.1, 1.25, 2.36])
+            owed += bet * pay
+            paid += table.pay(bet, pay)
+            self.assertTrue(-1e-3 <= owed - paid < 1, (owed, paid))
+
+    def test_the_smallest_bet_returns_what_any_bet_does(self):
+        odds, rng = plinko.odds(), random.Random(9)
+        for risk, pays in plinko.TABLES.items():
+            table, drops = Table({}, {}, GAMES["plinko"]), rng.choices(pays, odds, k=40_000)
+            self.assertAlmostEqual(sum(table.pay(5, p) for p in drops) / 5, sum(drops), delta=1)
+
+
 class Slots(Casino):
     def spin(self, **over):
-        base = {"stops": [0] * 5, "grid": games.slot_window([0] * 5), "wilds": [], "lines": [], "scatters": [], "pay": 0}
-        with mock.patch.object(games, "slot_spin", return_value={**base, **over}), \
-                mock.patch.object(games, "jackpot_draw", return_value=self.tier):
-            return self.post("/api/play/slots", bet=10)
+        base = {"stops": [0] * 5, "grid": geniesgold.window([0] * 5), "wilds": [], "lines": [], "scatters": [], "pay": 0}
+        with mock.patch.object(geniesgold, "spin_reels", return_value={**base, **over}), \
+                mock.patch.object(geniesgold, "jackpot_draw", return_value=self.tier):
+            return self.post("/api/play/geniesgold", bet=10)
     tier = None
 
     def test_jackpots_grow_and_pay(self):
@@ -171,28 +193,28 @@ class Slots(Casino):
         r = self.spin(scatters=[[0, 0], [2, 1], [4, 2]])
         self.assertEqual(len(r["wish"]["options"]), 3)
         self.assertEqual(r["state"]["stats"]["losses"], 0)
-        again = self.post("/api/play/slots", bet=10)
+        again = self.post("/api/play/geniesgold", bet=10)
         self.assertFalse(again["ok"]); self.assertEqual(again["wish"]["scatters"], 3)
         page = self.web.get("/game/geniesgold").get_data(as_text=True)
         self.assertIn('"scatters": 3', page)
-        chips = self.chips()
-        w = self.post("/api/play/slots/wish", wish="power")
+        before = self.chips()
+        w = self.post("/api/play/geniesgold/wish", wish="power")
         gained = w["payout"] + sum(t["reward"] for t in w["events"]["trophies"]) + (w["events"]["level_up"] or {}).get("reward", 0)
-        self.assertEqual(w["payout"], games.chips(10, sum(s["pay"] for s in w["spins"])))
-        self.assertEqual(self.chips(), chips + gained)
-        self.assertFalse(self.post("/api/play/slots/wish", wish="power")["ok"])
+        self.assertEqual(w["payout"], chips(10, sum(s["pay"] for s in w["spins"])))
+        self.assertEqual(self.chips(), before + gained)
+        self.assertFalse(self.post("/api/play/geniesgold/wish", wish="power")["ok"])
 
     def test_power_bet_costs_half_more(self):
-        with mock.patch.object(games, "slot_spin", return_value={"stops": [0] * 5, "grid": [], "wilds": [], "lines": [], "scatters": [], "pay": 0}) as s, \
-                mock.patch.object(games, "jackpot_draw", return_value=None):
-            r = self.post("/api/play/slots", bet=10, power=True)
+        with mock.patch.object(geniesgold, "spin_reels", return_value={"stops": [0] * 5, "grid": [], "wilds": [], "lines": [], "scatters": [], "pay": 0}) as s, \
+                mock.patch.object(geniesgold, "jackpot_draw", return_value=None):
+            r = self.post("/api/play/geniesgold", bet=10, power=True)
         self.assertEqual((r["bet"], r["stake"]), (10, 15))
-        self.assertEqual(s.call_args.kwargs["blessing"], games.POWER_BLESSING_CHANCE)
+        self.assertEqual(s.call_args.kwargs["blessing"], geniesgold.POWER_BLESSING_CHANCE)
 
 
 class Crash(Casino):
     def start(self, point, **kw):
-        with mock.patch.object(games, "crash_point", return_value=point):
+        with mock.patch.object(crash.FLIGHT, "draw", return_value=point):
             return self.post("/api/play/crash/start", bet=100, **kw)
 
     def test_cash_out(self):
@@ -202,7 +224,7 @@ class Crash(Casino):
         time.sleep(0.9)
         c = self.post("/api/play/crash/cashout", round=r["round"])
         self.assertEqual(c["result"], "cashed"); self.assertGreater(c["pay"], 1.1)
-        self.assertEqual(c["payout"], games.chips(100, c["pay"]))
+        self.assertEqual(c["payout"], chips(100, c["pay"]))
         again = self.post("/api/play/crash/cashout", round=r["round"])
         self.assertEqual(again["payout"], c["payout"])
         self.assertEqual(self.rec()["stats"]["games_played"], 1)
@@ -225,7 +247,7 @@ class Crash(Casino):
         r = self.start(1.1); t = time.time()
         w = self.get(f"/api/play/crash/wait?round={r['round']}")
         self.assertEqual((w["result"], w["point"]), ("crash", 1.1))
-        self.assertAlmostEqual(time.time() - t, games.crash_seconds(1.1), delta=0.25)
+        self.assertAlmostEqual(time.time() - t, crash.FLIGHT.seconds(1.1), delta=0.25)
         self.assertFalse(self.get("/api/play/crash/wait?round=zzz")["ok"])
 
     def test_auto_cash_out(self):
@@ -245,19 +267,19 @@ class Crash(Casino):
 
 class Mines(Casino):
     def start(self, board, bet=100):
-        with mock.patch.object(games, "mines_board", return_value=board):
+        with mock.patch.object(mines, "board", return_value=board):
             return self.post("/api/play/mines/start", bet=bet, bombs=len(board))
 
     def test_bank(self):
         r = self.start([0, 1, 2]); self.assertNotIn("board", r)
         for tile in (10, 11):
             v = self.post("/api/play/mines/reveal", round=r["round"], tile=tile)
-        self.assertFalse(v["over"]); self.assertEqual(v["pay"], games.mines_multiplier(3, 2))
+        self.assertFalse(v["over"]); self.assertEqual(v["pay"], mines.multiplier(3, 2))
         self.assertFalse(self.post("/api/play/mines/reveal", round=r["round"], tile=10)["ok"])
         self.assertFalse(self.post("/api/play/mines/start", bet=5, bombs=3)["ok"])
         self.assertIn('"gems": [10, 11]', self.web.get("/game/mines").get_data(as_text=True))
         c = self.post("/api/play/mines/cashout", round=r["round"])
-        self.assertEqual(c["payout"], games.chips(100, games.mines_multiplier(3, 2)))
+        self.assertEqual(c["payout"], chips(100, mines.multiplier(3, 2)))
         self.assertEqual(c["board"], [0, 1, 2])
 
     def test_bomb(self):
@@ -270,7 +292,7 @@ class Mines(Casino):
         r = self.start(list(range(23)))
         self.post("/api/play/mines/reveal", round=r["round"], tile=23)
         v = self.post("/api/play/mines/reveal", round=r["round"], tile=24)
-        self.assertTrue(v["sweep"]); self.assertEqual(v["payout"], games.chips(100, games.mines_multiplier(23, 2)))
+        self.assertTrue(v["sweep"]); self.assertEqual(v["payout"], chips(100, mines.multiplier(23, 2)))
 
     def test_cannot_bank_nothing(self):
         r = self.start([7])
@@ -306,8 +328,9 @@ class Rewards(Casino):
         quests = economy.quest_state(self.rec())["quests"]
         self.assertEqual(len(quests), 3)
         self.assertFalse(self.post("/api/quests/claim", id=quests[0]["id"])["ok"])
-        every = {row[i][3]: row[i][4] for row in economy.QUEST_ROWS for i in range(len(row))}
-        self.give(daily={"date": economy.today(), "counts": every, "games": [], "claimed": [], "matched": False})
+        every = {q.counter: q.target for row in economy._quest_rows() for q, _ in row}
+        self.give(daily={"date": economy.today(), "counts": every, "games": [], "claimed": [], "matched": False,
+                          "quests": [q["id"] for q in quests]})
         before, paid = self.chips(), 0
         self.assertFalse(self.post("/api/quests/claim", id="match")["ok"])
         for q in quests:
@@ -316,6 +339,15 @@ class Rewards(Casino):
         self.assertEqual(self.post("/api/quests/claim", id="match")["reward"], paid)
         self.assertFalse(self.post("/api/quests/claim", id="match")["ok"])
         self.assertEqual(self.chips(), before + paid * 2)
+
+    def test_jobs_come_with_every_round(self):
+        with mock.patch.object(wheel, "spin", return_value={"segment": 0, "rest": 0.5, "pay": 5}):
+            state = self.post("/api/play/wheel", bet=10, wheel="classic")["state"]
+        jobs = state["jobs"]
+        self.assertEqual(len(jobs["quests"]), 3)
+        self.assertEqual(jobs["match"]["total"], sum(q["reward"] for q in jobs["quests"]))
+        for quest in jobs["quests"]:
+            self.assertTrue(quest["game"] is None or quest["game"] in GAMES)
 
     def test_refill_keeps_rank_and_record(self):
         self.assertFalse(self.post("/api/reset_tokens")["ok"])
@@ -348,15 +380,17 @@ class Admin(Casino):
         self.give(role="admin")
         cfg = self.get("/api/admin/config")["config"]
         cfg["server"]["port"] = 6001
-        cfg["casino"]["min_bet"] = 7
+        cfg["casino"]["min_bet"], cfg["casino"]["daily_bonus"] = 7, 300
         saved = self.post("/api/admin/config", config=cfg)["config"]
         self.assertEqual((saved["server"]["port"], saved["casino"]["min_bet"]), (6001, 7))
+        self.assertEqual(self.get("/api/daily_bonus")["bonus"]["track"][:2], [300, 325])
+        self.assertFalse(self.post("/api/admin/config", config={"casino": {"daily_bonus": "lots"}})["ok"])
         self.assertEqual(saved["casino"]["geniesgold"], cfg["casino"]["geniesgold"])
         self.assertFalse(self.post("/api/admin/config", config={"server": {"port": 80}})["ok"])
         g = self.post("/api/admin/geniesgold_config", jackpot_feed_pct=0, jackpots={"mini": {"seed": 60}})
         self.assertEqual((g["config"]["jackpot_feed_pct"], g["config"]["jackpots"]["mini"]["seed"]), (0, 60))
         self.assertEqual(g["config"]["jackpots"]["mini"]["base_odds"], 200)
-        cfg["casino"]["min_bet"] = 5
+        cfg["casino"]["min_bet"], cfg["casino"]["daily_bonus"] = 5, 250
         self.post("/api/admin/config", config=cfg)
         self.post("/api/admin/geniesgold_config", jackpot_feed_pct=1.5, jackpots={"mini": {"seed": 25}})
 

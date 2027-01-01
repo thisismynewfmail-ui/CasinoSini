@@ -1,0 +1,16 @@
+/* ---- Lucky Cat ---- */
+.booth { display: grid; grid-template-rows: 1fr auto; justify-items: center; height: 100%; min-height: 0; }
+.g-luckycat .tape { grid-auto-flow: column; align-self: end; gap: 6px; padding-bottom: 14px; } .g-luckycat .tape li { min-width: 50px; padding: 6px 10px 3px; font-size: 18px; } .g-luckycat .tape li:nth-child(n+5) { display: none; }
+.neko { width: min(100%, 47vh, 290px); filter: drop-shadow(0 0 34px #ff9a4a44); transition: filter 0.5s; } .neko svg { display: block; width: 100%; height: auto; overflow: visible; animation: nk-breathe 3.4s ease-in-out infinite; transform-origin: 50% 96%; }
+#nk-arm { transform-origin: 212px 222px; animation: nk-wave 4.2s ease-in-out infinite; } #nk-head { transform-origin: 150px 190px; animation: nk-nod 5.6s ease-in-out infinite; } #nk-tail { transform-origin: 224px 276px; animation: nk-tail 2.8s ease-in-out infinite alternate; } #nk-bell { transform-origin: 150px 206px; }
+#nk-happy { opacity: 0; } .neko.happy #nk-happy, .neko.blink #nk-happy { opacity: 1; } .neko.happy #nk-open, .neko.blink #nk-open { opacity: 0; }
+@keyframes nk-breathe { 50% { transform: scale(1.012, 0.988); } } @keyframes nk-nod { 50% { transform: rotate(-2.2deg) translateY(1.5px); } } @keyframes nk-tail { to { transform: rotate(16deg); } }
+@keyframes nk-wave { 0%, 62%, 100% { transform: rotate(3deg); } 70%, 84% { transform: rotate(-13deg); } 77%, 92% { transform: rotate(5deg); } }
+.neko.beckon #nk-arm { animation: nk-beckon 0.3s ease-in-out 3; } @keyframes nk-beckon { 50% { transform: rotate(-30deg) translateY(4px); } }
+.neko.beckon #nk-bell { animation: nk-ring 0.16s ease-in-out 5 alternate; } @keyframes nk-ring { from { transform: rotate(-16deg); } to { transform: rotate(16deg); } }
+.neko.happy svg { animation: nk-hop 0.42s var(--spring) 3; } @keyframes nk-hop { 40% { transform: translateY(-20px) scale(1.03, 0.98); } }
+.neko.gold { filter: sepia(1) saturate(4.2) hue-rotate(-8deg) brightness(1.12) drop-shadow(0 0 60px #ffc940); }
+.pop.again { font-size: clamp(40px, 6vw, 78px); line-height: 0.9; text-align: center; color: #fff; text-shadow: 0 3px 0 #7d0d33, 0 0 30px #ff5f8f, 0 0 80px #ff5f8f; } .pop.again b { display: block; font-weight: 400; font-size: 0.52em; color: var(--gold-hi); }
+.g-luckycat .seg button:disabled { opacity: 0.8; }
+@media (max-width: 1180px) { .g-luckycat .tape li:nth-child(n+4) { display: none; } }
+@media (max-width: 900px) { .booth { display: contents; } .g-luckycat .tape { display: none; } .neko { position: absolute; z-index: 2; overflow: hidden; filter: none; } .neko.gold { filter: sepia(1) saturate(4.2) hue-rotate(-8deg) brightness(1.12); } .neko svg { transform-origin: 50% 40%; } .neko.happy svg { animation-name: nk-hop2; } @keyframes nk-hop2 { 40% { transform: translateY(-5px); } } }

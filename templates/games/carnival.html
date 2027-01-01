@@ -1,0 +1,9 @@
+{% extends "games/_game.html" %}
+{% block backdrop %}<canvas id="midway" class="backdrop" data-shake role="img" aria-label="A tall wheel of 54 segments"></canvas>{% endblock %}
+{% block stage %}
+<div class="fair">
+  <ol class="lately" id="lately" aria-label="Last results"></ol>
+  <div class="space" id="space"></div>
+  <div class="counter" id="counter" role="group" aria-label="Numbers to put chips on"></div>
+</div>
+{% endblock %}

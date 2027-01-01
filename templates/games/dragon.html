@@ -1,0 +1,16 @@
+{% extends "games/_game.html" %}
+{% block backdrop %}<canvas id="beast" data-shake aria-hidden="true"></canvas>{% endblock %}
+{% block stage %}
+<div class="lair" id="lair">
+  <aside class="watch">
+    <div class="prize" id="prize"><span>The Hoard</span><b id="hoard"></b><small>for filling all fifteen</small></div>
+    <div class="pips" id="pips" role="img" aria-label="No coins yet">{% for i in range(6) %}<i></i>{% endfor %}</div>
+    <p class="hint">Six coins wake the dragon</p>
+    <div class="breaths" id="breaths" role="img" aria-label="Three breaths" hidden>{% for i in range(3) %}<i>{{ ui.icon('flame') }}</i>{% endfor %}</div>
+  </aside>
+  <div class="machine" id="machine">
+    <canvas id="reels" role="img" aria-label="Five reels of three symbols"></canvas>
+    <div class="feature" id="feature" hidden><b id="f-count"></b><span id="f-sum"></span></div>
+  </div>
+</div>
+{% endblock %}

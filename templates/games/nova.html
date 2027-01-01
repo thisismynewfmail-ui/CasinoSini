@@ -1,0 +1,20 @@
+{% extends "games/_game.html" %}
+{% block backdrop %}<canvas id="table" class="backdrop" data-shake role="img" aria-label="A field of stars with planets below"></canvas>{% endblock %}
+{% block stage %}
+<div class="triple">
+  <section class="panel" aria-label="Sky">
+    <h2>Sky</h2>
+    <div class="seg tall" id="board">{% for key, label in [('quiet','Quiet'),('bright','Bright'),('supernova','Supernova')] %}<button data-v="{{ key }}">{{ label }}<small></small></button>{% endfor %}</div>
+    <p id="board-note"></p>
+  </section>
+  <div class="space" id="space"></div>
+  <div class="side">
+    <section class="shower" id="shower" aria-label="Shower">
+      <div class="count"><b id="count">0</b><span id="count-word">comets</span></div>
+      <ol id="rungs"></ol>
+      <div class="sum" id="sum"></div>
+    </section>
+    <ol class="tape" id="tape" aria-label="Recent drops"></ol>
+  </div>
+</div>
+{% endblock %}

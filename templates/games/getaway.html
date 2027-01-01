@@ -1,0 +1,6 @@
+{% extends "games/_flight.html" %}
+{% block picture %}The getaway car on the coast road{% endblock %}
+{% block extra %}
+<div class="ramp" id="ramp" role="status" hidden><b></b><div><span></span><small></small></div><i></i></div>
+<div class="wanted" id="wanted" role="img" aria-label="How many are after you">{% for n in range(5) %}{{ ui.icon('siren') }}{% endfor %}</div>
+{% endblock %}

@@ -1,15 +1,19 @@
 // Genie's Gold. The server decides a spin; this draws it: real reel strips on
 // springs, wilds that land mid-spin, neon paylines and the free-spin feature.
 import { $, $$, boot, el, icon, fmt, fmtX, rand, pick, clamp, lerp, TAU, centre, prefs, calm, pct, esc } from '../core/util.js';
-import { onFrame, tween, wait, ease, Spring, clock } from '../core/loop.js';
+import { onFrame, wait, ease, clock } from '../core/loop.js';
 import { sound } from '../core/audio.js';
 import * as fx from '../core/fx.js';
-import { start, hud, bet, go, meter, toggle, celebrate, bigWin, announce, refused, say, dialog, setOdds, openOdds, checkBroke, Odometer, scene, pulse, get, post } from '../core/shell.js';
+import { start, hud, bet, go, meter, toggle, celebrate, bigWin, announce, refused, setOdds, openOdds, checkBroke, Odometer, scene, pulse, get, post } from '../core/shell.js';
+import { AutoPlay, Drum, act, exact, flourish, loadArt, makeSprites, offscreen, pour, tally } from '../core/reels.js';
+import { Djinn, risesFrom } from './geniesgold-djinn.js';
 
 const { strips, lines: LINES, pays, pools, jackpots, power_cost: POWER } = boot.rules;
 const COLS = 5, ROWS = 3, N = strips[0].length;
 const IDS = [...Object.keys(pays), 'wild', 'scatter'];
 const GLOW = { club: '#2dff9a', diamond: '#48b6ff', heart: '#ff4a6e', spade: '#b866ff', scorpion: '#ffb340', sword: '#a8c4ff', idol: '#ffd25a', chest: '#ffa63a', lamp: '#ffd25a', wild: '#ff6fb4', scatter: '#6f9bff' };
+const STYLE = { club: 'sway', diamond: 'turn', heart: 'beat', spade: 'tilt', scorpion: 'strike', sword: 'slash', idol: 'gleam', chest: 'burst', lamp: 'smoke', wild: 'smoke', scatter: 'gleam' };
+const NAME = { club: 'Club', diamond: 'Diamond', heart: 'Heart', spade: 'Spade', scorpion: 'Scorpion', sword: 'Scimitar', idol: 'Crown', chest: 'Chest', lamp: 'Lamp' };
 const LINE_COLORS = ['#27e9ff', '#ff3d9a', '#35f39a', '#ffc940', '#b78aff', '#ff8a3c', '#4f9bff', '#ff5f6e', '#8dff5a', '#ff9be0'];
 
 // ---------------------------------------------------------------------------
@@ -18,15 +22,12 @@ const LINE_COLORS = ['#27e9ff', '#ff3d9a', '#35f39a', '#ffc940', '#b78aff', '#ff
 
 const box = $('#machine'), canvas = $('#reels'), g = canvas.getContext('2d');
 let D = 1, W = 0, H = 0, cw = 0, ch = 0, rx = 0, ry = 0, frame = null, bulbs = [];
-const images = {}, sprites = {};
+let images = {}, sprites = {};
 
-const reels = Array.from({ length: COLS }, (_, c) => ({
-  pos: Math.floor(rand(N)), v: 0, mode: 'rest', spring: new Spring(0, 210, 21), stop: 0, landed: true, hot: 0, c,
-}));
+const reels = Array.from({ length: COLS }, (_, c) => new Drum(c, N));
 let stuck = [];                         // wilds thrown onto the glass: {c, r, t}
 let shownLines = [], lineAt = 0, focus = -1, dim = 0, lights = 'idle';
 
-const off = (w, h) => { const c = document.createElement('canvas'); c.width = Math.ceil(w); c.height = Math.ceil(h); return c; };
 const rr = (q, x, y, w, h, r) => { q.beginPath(); q.roundRect(x, y, w, h, r); };
 
 function layout() {
@@ -40,29 +41,12 @@ function layout() {
   W = cw * COLS + edge * 2; H = ch * ROWS + edge * 2 + crown;
   canvas.width = W * D; canvas.height = H * D;
   canvas.style.width = `${W}px`; canvas.style.height = `${H}px`;
-  makeSprites(); makeFrame(edge, crown);
+  sprites = makeSprites(images, Math.min(cw * 0.97, ch * 0.99) * D, GLOW); makeFrame(edge, crown);
   $('#feature').style.top = `${canvas.offsetTop + H - edge * 0.5}px`;
 }
 
-function makeSprites() {
-  const s = Math.min(cw * 0.97, ch * 0.99) * D;
-  for (const id of IDS) {
-    const im = images[id];
-    if (!im) continue;
-    const sharp = off(s, s), a = sharp.getContext('2d');
-    a.shadowColor = 'rgba(0,0,0,.5)'; a.shadowBlur = s * 0.05; a.shadowOffsetY = s * 0.03;
-    a.drawImage(im, s * 0.03, s * 0.03, s * 0.94, s * 0.94);
-    const blur = off(s, s * 1.7), b = blur.getContext('2d');
-    for (let i = -18; i <= 18; i++) { b.globalAlpha = 0.062 * (1 - Math.abs(i) / 24); b.drawImage(im, s * 0.05, s * 0.37 + i * s * 0.0195, s * 0.9, s * 0.9); }
-    const glow = off(s * 1.5, s * 1.5), l = glow.getContext('2d');
-    l.shadowColor = GLOW[id]; l.shadowBlur = s * 0.2; l.shadowOffsetX = s * 3;
-    for (let i = 0; i < 2; i++) l.drawImage(im, s * 0.25 - s * 3, s * 0.25, s, s);
-    sprites[id] = { sharp, blur, glow };
-  }
-}
-
 function makeFrame(edge, crown) {
-  frame = off(W * D, H * D);
+  frame = offscreen(W * D, H * D);
   const q = frame.getContext('2d'); q.scale(D, D);
   const x = edge * 0.5, y = ry - edge * 0.5, w = W - edge, h = ch * ROWS + edge, rad = edge * 0.9;
   const gold = q.createLinearGradient(0, y - edge, W, y + h + edge);
@@ -89,9 +73,9 @@ function makeFrame(edge, crown) {
   plate(3); q.fillStyle = gold; q.fill();
   const inner = q.createLinearGradient(0, py, 0, py + ph); inner.addColorStop(0, '#7a1740'); inner.addColorStop(1, '#2c0524');
   plate(-3); q.fillStyle = inner; q.fill(); q.lineWidth = 1.3; q.strokeStyle = '#ffe9a8aa'; plate(-6); q.stroke();
-  q.font = `${ph * 0.82}px Rakkas`; q.textAlign = 'center'; q.textBaseline = 'middle';
+  q.font = `${ph * 0.86}px "Logo geniesgold"`; q.textAlign = 'center'; q.textBaseline = 'middle';
   const ty = py + ph * 0.47, ink = q.createLinearGradient(0, ty - ph * 0.4, 0, ty + ph * 0.4); ink.addColorStop(0, '#fffbe4'); ink.addColorStop(0.5, '#ffd45f'); ink.addColorStop(1, '#e88a12');
-  q.lineJoin = 'round'; q.lineWidth = 7; q.strokeStyle = '#1e0312'; q.strokeText("Genie's Gold", W / 2, ty + 1); q.fillStyle = ink; q.fillText("Genie's Gold", W / 2, ty);
+  q.lineJoin = 'round'; q.shadowColor = '#ffb52e'; q.shadowOffsetY = 0; q.shadowBlur = ph * 0.4 * D; q.lineWidth = 7; q.strokeStyle = '#1e0312'; q.strokeText("Genie's Gold", W / 2, ty + 1); q.shadowColor = 'transparent'; q.fillStyle = ink; q.fillText("Genie's Gold", W / 2, ty);
 
   // Marquee bulbs follow the middle of the frame
   bulbs = [];
@@ -108,15 +92,19 @@ function makeFrame(edge, crown) {
 const cell = (c, r) => ({ x: rx + (c + 0.5) * cw, y: ry + (r + 0.5) * ch });
 const onPage = (c, r) => { const b = canvas.getBoundingClientRect(), p = cell(c, r); return { x: b.left + p.x * b.width / W, y: b.top + p.y * b.height / H }; };
 
-function drawSymbol(id, x, y, { blur = 0, scale = 1, glow = 0, alpha = 1, turn = 0 } = {}) {
+function drawSymbol(id, x, y, { blur = 0, k = 1, rx: sx = 1, rot = 0, dx = 0, dy = 0, glow = 0, alpha = 1 } = {}) {
   const s = sprites[id];
   if (!s) return;
-  const size = s.sharp.width / D * scale;
-  g.globalAlpha = alpha;
-  if (blur > 0.5) { const h = s.blur.height / D; g.drawImage(s.blur, x - size / 2, y - h / 2, size, h); g.globalAlpha = 1; return; }
-  if (glow > 0) { g.globalAlpha = glow * alpha; g.globalCompositeOperation = 'lighter'; const z = s.glow.width / D * scale; g.drawImage(s.glow, x - z / 2, y - z / 2, z, z); g.globalCompositeOperation = 'source-over'; g.globalAlpha = alpha; }
-  if (turn) { g.save(); g.translate(x, y); g.rotate(turn); g.drawImage(s.sharp, -size / 2, -size / 2, size, size); g.restore(); } else g.drawImage(s.sharp, x - size / 2, y - size / 2, size, size);
-  g.globalAlpha = 1;
+  const z = s.sharp.width / D;
+  if (blur > 0.5) { const h = s.blur.height / D; g.globalAlpha = alpha; g.drawImage(s.blur, x - z / 2, y - h / 2, z, h); g.globalAlpha = 1; return; }
+  g.save(); g.translate(x + dx * z, y + dy * z); if (rot) g.rotate(rot); g.scale(k * sx, k);
+  if (glow > 0) { g.globalAlpha = glow * alpha; g.globalCompositeOperation = 'lighter'; const q = s.glow.width / D; g.drawImage(s.glow, -q / 2, -q / 2, q, q); g.globalCompositeOperation = 'source-over'; }
+  g.globalAlpha = alpha; g.drawImage(s.sharp, -z / 2, -z / 2, z, z); g.restore();
+}
+/** A symbol doing its own thing: what a sword, a chest or a scorpion does when it wins. */
+function perform(id, x, y, t, now, glow = 0.8 + 0.2 * Math.sin(now * 6)) {
+  drawSymbol(id, x, y, { ...act(STYLE[id], t), glow });
+  flourish(g, STYLE[id], x, y, sprites[id].sharp.width / D, t, GLOW[id], sprites[id].sharp);
 }
 
 function draw(dt, now) {
@@ -143,11 +131,10 @@ function draw(dt, now) {
       if (y < ry - ch * 0.7 || y > ry + hh + ch * 0.7) continue;
       const resting = reel.mode === 'rest';
       if (resting && stuck.some(w => w.c === reel.c && w.r === r)) continue;
-      const won = resting && winners.has(reel.c * 3 + r);
-      if (won) {
-        const t = now * 5.2 + reel.c * 0.5;
-        drawSymbol(strips[reel.c][idx], x0 + cw / 2, y, { scale: 1.06 + 0.07 * Math.sin(t), glow: 0.75 + 0.25 * Math.sin(t), turn: Math.sin(t * 0.5) * 0.045 });
-      } else drawSymbol(strips[reel.c][idx], x0 + cw / 2, y, { blur, alpha: resting ? 1 - dim * 0.68 : 1 });
+      const i = reel.c * 3 + r, id = strips[reel.c][idx], x = x0 + cw / 2, calmNow = resting && !winners.size;
+      if (resting && winners.has(i)) perform(id, x, y, now - wonAt + reel.c * 0.12, now);
+      else if (calmNow && solo.i === i && now - solo.t < 1.15) perform(id, x, y, now - solo.t, now, 0.5 * Math.sin((now - solo.t) / 1.15 * Math.PI));
+      else drawSymbol(id, x, y, { blur, alpha: resting ? 1 - dim * 0.68 : 1, k: calmNow && hover === i ? 1.09 : 1, glow: calmNow && hover === i ? 0.5 : 0 });
     }
   }
   for (const w of stuck) {
@@ -155,7 +142,8 @@ function draw(dt, now) {
     const p = cell(w.c, w.r), k = ease.outBack(clamp(w.t / 0.32)), won = winners.has(w.c * 3 + w.r);
     g.fillStyle = wish ? 'rgba(20,120,110,.85)' : 'rgba(70,24,120,.9)'; rr(g, p.x - cw / 2 + 3, p.y - ch / 2 + 3, cw - 6, ch - 6, 10); g.fill();
     g.lineWidth = 2.5; g.strokeStyle = `rgba(77,255,208,${0.6 + 0.4 * Math.sin(now * 6)})`; g.stroke();
-    drawSymbol('wild', p.x, p.y, { scale: lerp(2, 1, k) * (won ? 1.05 + 0.06 * Math.sin(now * 5.2) : 1), glow: won ? 0.95 : 0.55, alpha: won || !winners.size ? 1 : 1 - dim * 0.5 });
+    if (won) perform('wild', p.x, p.y, now - wonAt + w.c * 0.12, now, 0.95);
+    else drawSymbol('wild', p.x, p.y, { k: lerp(2, 1, k), glow: 0.55, alpha: winners.size ? 1 - dim * 0.5 : 1 });
   }
 
   // The curve of the drums
@@ -197,7 +185,7 @@ function drawLines(now) {
   if (focus >= 0) {
     const l = shownLines[focus], p = cell(1, l.rows[1]), k = ease.outBack(clamp((clock.now - lineAt - 0.1) / 0.3));
     g.font = `${ch * 0.34 * k}px "Lalezar Tabular"`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = 9; g.strokeStyle = 'rgba(10,2,30,.92)';
-    const text = fmt(l.pay * lineBet); g.strokeText(text, p.x, p.y + ch * 0.24); g.fillStyle = '#fff3c4'; g.fillText(text, p.x, p.y + ch * 0.24);
+    const text = exact(l.pay * lineBet); g.strokeText(text, p.x, p.y + ch * 0.24); g.fillStyle = '#fff3c4'; g.fillText(text, p.x, p.y + ch * 0.24);
   }
 }
 
@@ -205,19 +193,12 @@ function drawLines(now) {
 // Moving the reels
 // ---------------------------------------------------------------------------
 
-let winners = new Set(), lineBet = 10, hum = null, cycle = 0, glint = 0;
+let winners = new Set(), lineBet = 10, hum = null, cycle = 0, glint = 0, wonAt = 0, hover = null;
+const solo = { i: -1, t: -9, next: 1.5 };      // between spins, one symbol at a time shows off
 
 onFrame((dt, now) => {
-  for (const r of reels) {
-    r.hot = lerp(r.hot, r.want || 0, 1 - Math.exp(-dt * 8));
-    if (r.mode === 'wind') { r.t += dt; r.pos = r.from + ease.outQuad(clamp(r.t / 0.13)) * 0.24; if (r.t >= 0.13) { r.mode = 'run'; r.v = 6; } }
-    else if (r.mode === 'run') { r.v = Math.min(r.top, r.v + dt * 130); r.pos -= r.v * dt; }
-    else if (r.mode === 'land') {
-      const x = r.spring.step(dt); r.v = Math.abs(r.spring.v); r.pos = r.stop + x;
-      if (x <= 0 && !r.landed) { r.landed = true; r.onland?.(); }
-      if (r.landed && Math.abs(x) < 0.004 && Math.abs(r.spring.v) < 0.05) { r.pos = r.stop; r.v = 0; r.mode = 'rest'; }
-    }
-  }
+  reels.forEach(r => r.step(dt));
+  if (!busy && !calm() && (solo.next -= dt) < 0) { solo.next = rand(1.5, 2.8); solo.t = now; solo.i = Math.floor(rand(COLS * ROWS)); }
   dim = lerp(dim, winners.size ? 1 : 0, 1 - Math.exp(-dt * 9));
   if (shownLines.length > 1 && !spinning) { cycle += dt; if (cycle > 1.15) { cycle = 0; focus = (focus + 1) % shownLines.length; lineAt = clock.now; describe(shownLines[focus]); } }
   if (!spinning && (glint -= dt) < 0 && !calm()) {
@@ -230,7 +211,7 @@ onFrame((dt, now) => {
 
 function spinUp(fast) {
   spinning = true; lights = 'spin'; winners = new Set(); shownLines = []; focus = -1; stuck = [];
-  reels.forEach(r => { r.from = r.pos; r.t = -r.c * (fast ? 0.015 : 0.05); r.mode = 'wind'; r.top = fast ? 40 : 32; r.landed = false; r.want = 0; });
+  reels.forEach(r => r.spin(r.c * (fast ? 0.015 : 0.05), fast ? 40 : 32));
   hum = sound.reels();
 }
 
@@ -245,21 +226,16 @@ async function spinDown(spin, { fast = false } = {}) {
     const due = fast ? 0.1 + r.c * 0.05 : 0.5 + r.c * 0.17;
     while (!slam && clock.now - began < due) await wait(16);
     if (tease) { let t = 0; while (!slam && t < 1.25) { await wait(50); t += 0.05; } }
-    await new Promise(done => {
-      r.stop = spin.stops[r.c]; r.spring.value = 3.3; r.spring.v = -(r.top * 0.9); r.spring.target = 0; r.mode = 'land';
-      r.onland = () => {
-        const here = [0, 1, 2].filter(k => spin.grid[r.c][k] === 'scatter');
-        sound.reelStop(r.c, fast);
-        const a = onPage(r.c, 2);
-        if (!calm()) fx.burst(a.x, a.y + ch * 0.5, { n: 7, colors: ['#ffd45f', '#fff0b8'], angle: -Math.PI / 2, spread: 2.6, speed: [60, 240], life: [0.2, 0.45], size: [1, 2.6] });
-        if (here.length) {
-          scatters += here.length; sound.scatter(scatters);
-          here.forEach(k => { const p = onPage(r.c, k); fx.ring(p.x, p.y, { color: '#6f9bff', end: ch * 0.95, width: 12 }); fx.burst(p.x, p.y, { n: 18, kinds: ['star', 'spark'], colors: ['#9cc0ff', '#ffffff', '#ffc940'], speed: [80, 330], g: 120 }); });
-          fx.shake(0.1);
-        }
-        r.want = 0; done();
-      };
-    });
+    await r.land(spin.stops[r.c]);
+    const here = [0, 1, 2].filter(k => spin.grid[r.c][k] === 'scatter'), a = onPage(r.c, 2);
+    sound.reelStop(r.c, fast); djinn.watch(onPage(r.c, 1), 500);
+    if (!calm()) fx.burst(a.x, a.y + ch * 0.5, { n: 7, colors: ['#ffd45f', '#fff0b8'], angle: -Math.PI / 2, spread: 2.6, speed: [60, 240], life: [0.2, 0.45], size: [1, 2.6] });
+    if (here.length) {
+      scatters += here.length; sound.scatter(scatters);
+      here.forEach(k => { const p = onPage(r.c, k); djinn.watch(p, 1100); fx.ring(p.x, p.y, { color: '#6f9bff', end: ch * 0.95, width: 12 }); fx.burst(p.x, p.y, { n: 18, kinds: ['star', 'spark'], colors: ['#9cc0ff', '#ffffff', '#ffc940'], speed: [80, 330], g: 120 }); });
+      fx.shake(0.1); if (scatters >= 3) djinn.cheer(); else if (scatters === 2) djinn.gasp();
+    }
+    r.want = 0;
   }
   if (riser) { riser.stop(0.05); meter.say(scatters >= 3 ? `${scatters} wishes` : ''); }
   scene.energy = 0; hum?.stop(); hum = null;
@@ -267,11 +243,11 @@ async function spinDown(spin, { fast = false } = {}) {
   spinning = false; lights = 'idle';
 }
 
-const describe = l => meter.say(`Line ${l.line + 1} pays ${fmt(l.pay * lineBet)}`);
+const describe = l => meter.say(`Line ${l.line + 1} pays ${exact(l.pay * lineBet)}`);
 function showLines(spin, mult = 1) {
   if (!spin.lines.length) return;
   shownLines = spin.lines.map(l => ({ ...l, rows: LINES[l.line], pay: l.pay * mult })).sort((a, b) => b.pay - a.pay);
-  lineAt = clock.now; focus = shownLines.length > 1 ? -1 : 0; cycle = 0; lights = 'win';
+  lineAt = wonAt = clock.now; focus = shownLines.length > 1 ? -1 : 0; cycle = 0; lights = 'win';
   winners = new Set(shownLines.flatMap(l => l.rows.slice(0, l.count).map((r, c) => c * 3 + r)));
   shownLines.slice(0, 8).forEach((_, i) => setTimeout(() => sound.line(i), i * 70));
   if (shownLines.length === 1) describe(shownLines[0]); else meter.say(`${shownLines.length} winning lines`);
@@ -283,15 +259,16 @@ const heart = () => { const b = canvas.getBoundingClientRect(); return { x: b.le
 // The genie
 // ---------------------------------------------------------------------------
 
-const djinn = $('#djinn');
-const cheer = () => { djinn.classList.remove('cheer'); void djinn.offsetWidth; djinn.classList.add('cheer'); };
+const djinn = new Djinn($('#djinn'));
+djinn.host.addEventListener('pointerdown', () => { djinn.wink(); sound.genie(); });
 
 async function blessing(cells, quick) {
   const own = !quick;
-  if (own) { djinn.classList.add('cast'); sound.genie(); scene.energy = 0.8; meter.say("Genie's Blessing"); await wait(620); }
+  if (own) { djinn.host.classList.add('cast'); djinn.wear('laugh', 1600); sound.genie(); scene.energy = 0.8; meter.say("Genie's Blessing"); await wait(620); }
   await Promise.all(cells.map(async ([c, r], i) => {
     await wait(i * (quick ? 60 : 190));
-    const d = djinn.getBoundingClientRect(), hand = d.width && own ? { x: d.left + d.width * (i % 2 ? 0.82 : 0.18), y: d.top + d.height * 0.24 } : { x: heart().x, y: canvas.getBoundingClientRect().top };
+    const palm = djinn.hand(i % 2), hand = palm.on && own ? palm : { x: heart().x, y: canvas.getBoundingClientRect().top };
+    if (own) djinn.cast(onPage(c, r), i % 2);
     sound.whoosh(true, 0.3);
     await fx.comet(hand, onPage(c, r), { color: i % 2 ? '#ffc940' : '#2ee6c0', ms: quick ? 260 : 430, size: 46 });
     stuck.push({ c, r, t: 0 });
@@ -299,7 +276,7 @@ async function blessing(cells, quick) {
     sound.scatter(i + 1); fx.shake(0.16); fx.ring(p.x, p.y, { color: '#4dffd0', end: ch, width: 14 });
     fx.burst(p.x, p.y, { n: 26, kinds: ['star', 'spark', 'glow'], colors: ['#4dffd0', '#ffffff', '#ff6fb4'], speed: [80, 420], g: 260 });
   }));
-  if (own) { await wait(160); djinn.classList.remove('cast'); scene.energy = 0; }
+  if (own) { await wait(160); djinn.host.classList.remove('cast'); scene.energy = 0; }
 }
 
 // ---------------------------------------------------------------------------
@@ -310,19 +287,21 @@ let spinning = false, busy = false, power = false, fastFeature = false;
 const signs = Object.fromEntries($$('.sign').map(s => [s.dataset.tier, { node: s, odo: new Odometer($('.odo', s), pools[s.dataset.tier], 2) }]));
 const showPools = p => Object.entries(p).forEach(([t, v]) => signs[t].odo.set(v));
 const turbo = () => prefs.get('turbo');
+const spout = () => { const b = canvas.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.bottom - 14, w: b.width * 0.62 }; };
+const auto = new AutoPlay(() => play(), () => !busy);
 const stake = () => (power ? Math.floor(bet.value * POWER + 0.5) : bet.value);
 const face = () => go.label(busy ? 'Stop' : 'Spin', '', busy ? '' : icon('spin'));
 
 async function play() {
-  if (busy) { if (auto.left) stopAuto(); slam = true; fastFeature = true; return; }
-  if (stake() > hud.shown) { stopAuto(); refused({ short: true }); return; }
+  if (busy) { if (auto.left) auto.stop(); slam = true; fastFeature = true; return; }
+  if (stake() > hud.shown) { auto.stop(); refused({ short: true }); return; }
   busy = true; bet.lock(true); hud.playing++; meter.clear(); meter.say(''); lineBet = bet.value;
   const cost = stake(), fast = turbo();
-  sound.press(); hud.spend(cost); spinUp(fast); face();
-  const asked = clock.now, r = await post('/api/play/slots', { bet: bet.value, power });
+  sound.press(); hud.spend(cost); spinUp(fast); djinn.nod(); face();
+  const asked = clock.now, r = await post('/api/play/geniesgold', { bet: bet.value, power });
   if (!r.ok) {
-    hud.playing--; hud.spend(-cost); hum?.stop(); stopAuto();
-    reels.forEach(q => { q.stop = Math.round(q.from); q.spring.value = 2; q.spring.v = -18; q.mode = 'land'; q.onland = null; });
+    hud.playing--; hud.spend(-cost); hum?.stop(); auto.stop();
+    reels.forEach(q => q.back());
     spinning = false; lights = 'idle'; busy = false; bet.lock(false); face();
     if (r.wish) await feature(r.wish); else refused(r);
     return;
@@ -333,42 +312,66 @@ async function play() {
   await spinDown(r, { fast });
   if (r.lines.length) {
     showLines(r);
-    if (r.lines_paid >= cost * 5) cheer();
+    const x = r.lines_paid / cost;
+    if (x >= 3) djinn.cheer();
     await wait(fast || auto.left ? 240 : 420);
+    if (x >= 5 && x < 15) pour(spout(), 20 + x * 3, 800);
     await celebrate({ payout: r.lines_paid, stake: cost, from: heart(), quick: fast || auto.left > 0 });
+    if (x >= 15) pour(spout(), clamp(x * 2, 50, 140), 1400);
   }
   if (r.jackpot) await jackpot(r.jackpot, cost);
   hud.playing--; hud.settle(r.state); announce(r.events);
-  if (r.wish) { await wait(500); await feature(r.wish); }
+  if (r.wish) { await wait(500); await feature(r.wish, r.scatters); }
   busy = false; bet.lock(false); face();
-  if (checkBroke()) { stopAuto(); return; }
-  nextAuto(r, cost);
+  if (checkBroke()) { auto.stop(); return; }
+  auto.next({ payout: r.payout, cost, paused: !!(r.wish || r.jackpot) });
 }
 
 async function jackpot({ tier, amount }, cost) {
   const s = signs[tier], at = centre(s.node), level = ['mini', 'minor', 'major', 'grand'].indexOf(tier);
-  s.node.classList.add('hit'); cheer();
+  s.node.classList.add('hit'); djinn.cheer();
   sound.fanfare(3); fx.ring(at.x, at.y, { end: 420, width: 24, color: '#ffc940' });
   fx.burst(at.x, at.y, { n: 70, kinds: ['spark', 'star', 'glow'], colors: ['#ffc940', '#ffffff', '#ff6fb4'], speed: [150, 800] });
   await wait(900);
   await bigWin(amount, cost, { title: `${tier.toUpperCase()} JACKPOT`, tier: level });
-  await hud.earn(amount, heart());
+  pour(spout(), 150, 1700); await hud.earn(amount, heart());
   s.node.classList.remove('hit');
 }
 
 // ---- Free spins ----
 
+/** The WISH moons leave the reels, meet, and become the lamp. */
+async function summon(cells) {
+  const mid = { x: innerWidth / 2, y: innerHeight * 0.4 };
+  sound.genie(); djinn.cheer(); pulse(0.8); scene.params = [0.6, 0, 0, 0];
+  await Promise.all(cells.map(async ([c, r], i) => {
+    await wait(i * 130); const p = onPage(c, r);
+    sound.scatter(i + 1); fx.ring(p.x, p.y, { color: '#9cc0ff', end: ch * 1.1, width: 14 });
+    await fx.comet(p, mid, { color: i % 2 ? '#9cc0ff' : '#ffc940', ms: 680, size: 70, bend: 200 });
+    sound.bell(523 * 2 ** (i * 4 / 12), { dur: 0.8, vol: 0.14, wet: 0.5 }); fx.ring(mid.x, mid.y, { color: '#ffffff', end: 130 + i * 60, width: 12 });
+  }));
+  fx.flash('#4dffd0', 0.3, 500); fx.shake(0.3);
+  fx.burst(mid.x, mid.y, { n: 60, kinds: ['star', 'glow', 'spark'], colors: ['#4dffd0', '#ffc940', '#9cc0ff', '#ffffff'], speed: [100, 700], g: 120, life: [0.5, 1.2] });
+}
+
 function choose(offer) {
   return new Promise(resolve => {
     const node = el('div', { class: 'wishes', role: 'dialog', 'aria-label': 'Choose a wish', 'data-keys': true });
     const how = { plenty: ['Steady', 'More spins, more chances'], power: ['Bold', 'Fewer spins, bigger hits'], magic: ['Lively', 'Wilds land on every spin'] };
-    node.innerHTML = `<h2>Make a wish</h2><p>All three are worth the same on average. Pick how you want to play it.</p><div>${offer.options.map((o, i) => `
+    node.innerHTML = `<div class="vision" aria-hidden="true"><img class="v-genie" src="/static/img/genie.svg" alt=""><img class="v-lamp" src="/static/img/lamp.svg" alt=""></div><h2>Make a wish</h2><p>All three are worth the same on average. Pick how you want to play it.</p><div class="three">${offer.options.map((o, i) => `
       <button class="wish" data-id="${o.id}" style="--i:${i}"><img src="/static/img/lamp.svg" alt=""><b>${esc(o.name)}</b><strong>${o.spins}</strong><em>${o.wilds ? 'free spins, all with wilds' : `free spins at ${o.mult}×`}</em><span>${how[o.id][0]}. ${how[o.id][1]}.</span></button>`).join('')}</div>`;
-    document.body.append(node);
-    $('.wish', node).focus({ preventScroll: true });
+    document.body.append(node); scene.params = [1, 0, 0, 0];
+    const lamp = $('.v-lamp', node), genie = $('.v-genie', node);
+    const smoke = onFrame(() => { if (calm() || Math.random() > 0.55) return; const c = centre(lamp); if (c.w) fx.emit('smoke', { x: c.x - c.w * 0.36 + rand(-5, 5), y: c.y - c.h * 0.1, vx: rand(-16, 60), vy: rand(-170, -70), drag: 0.5, size: 20, end: rand(90, 170), life: rand(0.8, 1.5), alpha: 0.5, color: Math.random() < 0.5 ? '#1fd6b0' : '#8c5bff', vr: rand(-1, 1) }); });
+    (async () => {
+      sound.noise({ dur: 0.7, vol: 0.1, f: 900, q: 0.7, attack: 0.2 }); await wait(520);
+      const c = centre(lamp); if (c.w) { fx.ring(c.x, c.y, { end: 260, width: 18, color: '#4dffd0' }); fx.burst(c.x, c.y, { n: 30, kinds: ['star', 'glow'], colors: ['#4dffd0', '#ffc940', '#ffffff'], speed: [60, 420], g: -60 }); }
+      sound.genie(); risesFrom(genie); await wait(300); node.classList.add('open'); await wait(450);
+      if (node.isConnected) $('.wish', node).focus({ preventScroll: true });
+    })();
     $$('.wish', node).forEach(b => b.addEventListener('click', () => {
       if (node.classList.contains('leaving')) return;
-      const c = centre(b);
+      const c = centre(b); smoke();
       b.classList.add('chosen'); node.classList.add('leaving');
       sound.genie(); sound.fanfare(2); fx.ring(c.x, c.y, { end: innerWidth * 0.7, width: 26, life: 0.9, color: '#4dffd0' });
       fx.burst(c.x, c.y, { n: 90, kinds: ['star', 'glow', 'spark'], colors: ['#4dffd0', '#ffc940', '#ffffff'], speed: [120, 900], g: 200, life: [0.5, 1.3] });
@@ -378,17 +381,17 @@ function choose(offer) {
   });
 }
 
-async function feature(offer) {
+async function feature(offer, cells = []) {
   busy = true; bet.lock(true); fastFeature = false; lineBet = offer.bet;
-  sound.genie(); pulse(1); cheer();
+  await summon(cells);
   const wish = await choose(offer), rule = offer.options.find(o => o.id === wish);
   hud.playing++;
-  const r = await post('/api/play/slots/wish', { wish });
+  const r = await post('/api/play/geniesgold/wish', { wish });
   if (!r.ok) { hud.playing--; busy = false; bet.lock(false); face(); refused(r); return; }
   scene.params = [1, 0, 0, 0]; sound.score.lift = 1;
   const bar = $('#feature'); bar.hidden = false;
   $('#f-name').textContent = r.wish === 'magic' ? 'Wish of Magic' : rule.name; $('#f-rule').textContent = rule.wilds ? 'Wilds' : `${rule.mult}×`;
-  let paid = 0, count = rule.spins; meter.clear(); face();
+  let paid = 0, count = rule.spins; meter.clear(); tally.clear(); face();
   await wait(700);
   for (const [i, s] of r.spins.entries()) {
     $('#f-count').textContent = `${i + 1} of ${count}`;
@@ -399,8 +402,8 @@ async function feature(offer) {
     paid += s.pay;
     if (s.lines.length) {
       showLines(s, rule.mult); sound.win(Math.min(5, 1 + Math.floor(s.pay)));
-      if (s.pay >= 5) { const c = heart(); cheer(); fx.fountain(c.x, c.y, 26); fx.shake(0.3); pulse(0.9); fx.pop(c.x, c.y, `+${fmt(s.pay * r.bet)}`, 'big'); }
-      meter.count(Math.floor(paid * r.bet + 0.5), 320);
+      if (s.pay >= 5) { const c = heart(); djinn.cheer(); fx.fountain(c.x, c.y, 26); fx.shake(0.3); pulse(0.9); fx.pop(c.x, c.y, `+${fmt(s.pay * r.bet)}`, 'big'); }
+      tally.to(Math.floor(paid * r.bet + 1e-9), 320, paid <= 1);
     }
     if (s.extra) { count += s.extra; $('#f-count').textContent = `${i + 1} of ${count}`; const c = heart(); sound.rankUp(); fx.confetti(70); fx.pop(c.x, c.y, `+${s.extra} spins`, 'big'); await wait(900); }
     await wait(s.lines.length ? (fast ? 260 : 760) : fast ? 70 : 220);
@@ -408,60 +411,31 @@ async function feature(offer) {
   await wait(400);
   shownLines = []; winners = new Set();
   bar.hidden = true;
-  if (r.payout > 0) {
+  if (r.payout > r.bet) {
     const x = r.payout / r.bet;
     await bigWin(r.payout, r.bet, { title: 'WISH GRANTED', tier: x >= 100 ? 3 : x >= 40 ? 2 : x >= 15 ? 1 : 0, note: `${r.spins.length} free spins` });
+    if (x >= 15) pour(spout(), clamp(x * 1.5, 50, 140), 1400);
     await hud.earn(r.payout, heart());
-  } else say('The wish came up empty this time.', 'lamp');
+  } else { meter.say(r.payout ? 'A small wish, granted' : 'The wish came up empty'); await celebrate({ payout: r.payout, stake: r.bet, from: heart() }); }
   scene.params = [0, 0, 0, 0]; sound.score.lift = 0;
   hud.playing--; hud.settle(r.state); announce(r.events);
   busy = false; bet.lock(false); face();
-}
-
-// ---- Auto spin ----
-
-const auto = { left: 0, losses: 0, win: 0, floor: 0, streak: 0 };
-function stopAuto() { auto.left = 0; autoLed.set(false); autoLed.textContent = 'Auto'; }
-function nextAuto(r, cost) {
-  if (!auto.left) return;
-  auto.losses = r.payout < cost ? auto.losses + 1 : 0;
-  const why = auto.win && r.payout >= auto.win ? `Auto stopped: a win of ${fmt(r.payout)}.` : auto.floor && hud.shown <= auto.floor ? `Auto stopped: balance at ${fmt(hud.shown)}.` : auto.streak && auto.losses >= auto.streak ? `Auto stopped: ${auto.losses} losses in a row.` : r.wish || r.jackpot ? 'Auto paused after the feature.' : null;
-  if (why) { stopAuto(); say(why); return; }
-  if (auto.left !== Infinity) auto.left--;
-  if (!auto.left) { stopAuto(); return; }
-  autoLed.textContent = auto.left === Infinity ? 'Auto on' : `Auto ${auto.left}`;
-  setTimeout(() => { if (auto.left && !busy) play(); }, turbo() ? 120 : 480);
-}
-function openAuto() {
-  if (auto.left) { stopAuto(); return; }
-  autoLed.set(false);
-  const field = (id, label, hint) => `<label class="field"><span>${label}<br><span class="muted" style="font-size:14px">${hint}</span></span><span class="bet" style="grid-template-columns:1fr;height:50px"><input id="${id}" inputmode="numeric" placeholder="Off" style="width:100%;max-width:none"></span></label>`;
-  const d = dialog('Auto spin', `<div class="seg" data-n>${[10, 25, 50, 100, 'No limit'].map((n, i) => `<button data-v="${n}" aria-pressed="${i === 1}">${n}</button>`).join('')}</div>
-    ${field('a-win', 'Stop on a win of', 'chips or more')}${field('a-floor', 'Stop when the balance reaches', 'chips or fewer')}${field('a-loss', 'Stop after', 'losses in a row')}
-    <button class="go" data-go>Start</button>`);
-  let n = 25;
-  $$('[data-n] button', d).forEach(b => b.addEventListener('click', () => { n = b.dataset.v === 'No limit' ? Infinity : +b.dataset.v; $$('[data-n] button', d).forEach(o => o.setAttribute('aria-pressed', String(o === b))); sound.click(); }));
-  const num = id => parseInt($(`#${id}`, d).value.replace(/\D/g, ''), 10) || 0;
-  $('[data-go]', d).addEventListener('click', () => {
-    Object.assign(auto, { left: n, losses: 0, win: num('a-win'), floor: num('a-floor'), streak: num('a-loss') });
-    d.close(); autoLed.set(true); autoLed.textContent = n === Infinity ? 'Auto on' : `Auto ${n}`; if (!busy) play();
-  });
 }
 
 // ---------------------------------------------------------------------------
 // Start-up
 // ---------------------------------------------------------------------------
 
-start('palace', { game: 'geniesgold', onPress: play });
+start(boot.world, { game: boot.game, onPress: play });
 toggle('Turbo', { on: turbo(), change: v => prefs.set('turbo', v), title: 'Faster reels' });
 toggle('Power', { change: v => { power = v; meter.say(v ? `Power: ${fmt(stake())} chips a spin. The genie visits 1 spin in ${boot.rules.power_blessing_in}, and jackpot odds double.` : ''); }, title: 'Half a bet more for far more blessings' });
-const autoLed = toggle('Auto', { change: openAuto });
+$('#toggles').append(auto.led);
 bet.onchange = () => { if (power) meter.say(`Power: ${fmt(stake())} chips a spin`); };
 face();
-if (!boot.open) meter.say('Three wishes on the reels set the genie free');
+if (!boot.open) meter.say('Three wishes free the genie');
 
 setOdds("How Genie's Gold pays", () => `
-  <div><h3>At a bet of ${fmt(bet.value)}</h3><div class="pays">${Object.entries(pays).reverse().map(([id, p]) => `<div><img src="/static/img/slots/${id}.svg" alt="${id}"><div>${p.map((v, i) => `<small>${i + 3} <b>${fmt(v * bet.value)}</b></small>`).reverse().join('')}</div></div>`).join('')}</div></div>
+  <div><h3>At a bet of ${fmt(bet.value)}</h3><div class="pays">${Object.entries(pays).reverse().map(([id, p]) => `<div><img src="/static/img/slots/${id}.svg" alt="${id}"><div>${p.map((v, i) => `<small>${i + 3} <b>${exact(v * bet.value)}</b></small>`).reverse().join('')}</div></div>`).join('')}</div></div>
   <div><h3>Lines</h3><p>20 lines, paid left to right from the first reel. The genie is wild and stands in for everything except WISH.</p></div>
   <div><h3>Genie's Blessing</h3><p>On about 1 spin in ${boot.rules.blessing_in} the genie turns two or three symbols wild before the reels stop. With Power on it's 1 in ${boot.rules.power_blessing_in}, for half a bet more.</p></div>
   <div><h3>Free spins</h3><p>Three or more WISH symbols, about 1 spin in ${boot.rules.wish_in}. You choose the kind. Three more WISH symbols during free spins add 3 spins.</p></div>
@@ -469,10 +443,17 @@ setOdds("How Genie's Gold pays", () => `
   <div><h3>Return</h3><p>Lines and features return 95.2% of what's bet over the long run, with jackpots on top.</p></div>`);
 $('.slots').append(el('button', { class: 'ghost wide-only', onclick: openOdds, html: `${icon('info')}Pays`, style: 'right:auto;left:18px;top:0' }));
 
-await Promise.all([
-  ...IDS.map(id => new Promise(done => { const im = new Image(200, 200); im.onload = () => { images[id] = im; done(); }; im.onerror = done; im.src = `/static/img/slots/${id}.svg`; })),
-  document.fonts.load('40px Rakkas'), document.fonts.load('40px "Lalezar Tabular"'),
-]);
+canvas.addEventListener('pointermove', e => {
+  const b = canvas.getBoundingClientRect(), c = Math.floor(((e.clientX - b.left) * W / b.width - rx) / cw), r = Math.floor(((e.clientY - b.top) * H / b.height - ry) / ch), i = c >= 0 && c < COLS && r >= 0 && r < ROWS ? c * 3 + r : null;
+  if (i === hover) return;
+  hover = i;
+  if (i == null || busy) return;
+  const id = stuck.some(w => w.c === c && w.r === r) ? 'wild' : strips[c][((Math.round(reels[c].pos) + r) % N + N) % N]; sound.hover();
+  meter.say(id === 'scatter' ? 'Three wishes set the genie free' : id === 'wild' ? 'The genie stands in for any symbol but a wish' : `${NAME[id]}: ${pays[id].map((p, k) => `${k + 3} for ${exact(p * bet.value)}`).join(', ')}`);
+});
+canvas.addEventListener('pointerleave', () => { hover = null; if (!busy) meter.say(''); });
+
+await Promise.all([loadArt('slots', IDS).then(r => { images = r; }), djinn.wake(), document.fonts.load('40px "Logo geniesgold"', "Genie's Gold"), document.fonts.load('40px "Lalezar Tabular"')]);
 layout();
 new ResizeObserver(layout).observe(box);
 setInterval(async () => { if (!busy && !document.hidden) { const r = await get('/api/geniesgold/jackpots'); if (r.ok && !busy) showPools(r.pools); } }, 15000);
