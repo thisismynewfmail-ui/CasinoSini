@@ -44,7 +44,7 @@ function layout() {
   makeFrame(small);
   $('#feature').style.top = `${bh - low - edge * 0.5}px`;
   const r = box.getBoundingClientRect(), left = r.left + (bw - W) / 2, top = r.top + bh - low - H;
-  beast.settle(small ? { x: left + W * 0.5 + size * 0.14, y: top + crown * 0.16 - size * 0.235, size, base: { x: innerWidth + size * 0.18, y: top - size * 0.10 } }
+  beast.settle(small ? { x: left + W * 0.5 + size * 0.14, y: top + crown * 0.16 - size * 0.31, size, base: { x: innerWidth + size * 0.18, y: top - size * 0.10 } }
     : { x: left + W - size * 0.05, y: top + crown + edge - size * 0.185, size, base: { x: Math.min(innerWidth - size * 0.20, left + W + size * 0.42), y: innerHeight + 30 } });
 }
 
