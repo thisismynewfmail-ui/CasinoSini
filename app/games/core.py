@@ -23,8 +23,8 @@ class Refused(Exception):
 
 
 def chips(bet: float, pay: float) -> int:
-    """Chips returned for a pay, rounded to the nearest whole chip."""
-    return int(math.floor(bet * pay + 0.5 + 1e-9))
+    """Whole chips in a multiple of a bet. ``Table.pay`` looks after the fraction."""
+    return int(math.floor(bet * pay + 1e-9))
 
 
 def as_int(value: Any, message: str) -> int:

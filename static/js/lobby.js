@@ -265,6 +265,7 @@ const back = games.findIndex(g => `/game/${g.id}` === (document.referrer && new 
 const last = Math.max(0, games.findIndex(g => g.id === prefs.get('venue')));
 const fresh = !sessionStorage.getItem('arrived'); sessionStorage.setItem('arrived', '1');
 await street.build();
+document.body.classList.add('built');
 paintTickers();
 if (back >= 0) { street.light(); document.body.classList.add('stepping-out'); show(back); await street.leave(back); document.body.classList.remove('stepping-out'); }
 else if (fresh && !calm()) {

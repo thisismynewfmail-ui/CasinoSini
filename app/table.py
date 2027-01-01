@@ -3,11 +3,12 @@
 Games use this to take bets, keep an unfinished round, and settle. Everything lands
 on the player's record, which the server saves once when the action returns.
 """
+import math
 import time
 from typing import Any, Dict, Optional, Tuple
 
 from . import economy, store
-from .games.core import Game, Refused, as_int, chips
+from .games.core import Game, Refused, as_int
 
 FEED_WORTHY_PAY = 5        # a win this many times the bet makes the big-win feed
 FEED_WORTHY_CHIPS = 500
@@ -48,11 +49,19 @@ class Table:
         minimum = int(self.casino["min_bet"])
         if bet < minimum:
             raise Refused(f"The minimum bet is {minimum} chips.")
-        stake = chips(bet, cost)
+        stake = math.ceil(bet * cost - 1e-9)
         if stake > int(self.rec.get("tokens") or 0):
             raise Refused("Not enough chips for that bet.", short=True)
         self.rec["tokens"] = int(self.rec.get("tokens") or 0) - stake
         return bet, stake
+
+    def pay(self, bet: float, times: float) -> int:
+        """Chips for a multiple of a bet. A fraction of a chip stays on the player's record
+        and is paid once it makes a whole one, so small bets return exactly what big ones do."""
+        owed = bet * times + float(self.rec.get("crumbs") or 0)
+        whole = math.floor(owed + 1e-9)
+        self.rec["crumbs"] = round(max(0.0, owed - whole), 6)
+        return whole
 
     def finish(self, bet: int, payout: int, pay: float, facts: Optional[Dict[str, int]] = None,
                kind: str = "win", bonus_round: bool = False) -> Dict[str, Any]:

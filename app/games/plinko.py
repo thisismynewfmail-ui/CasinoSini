@@ -2,7 +2,7 @@
 import math
 from typing import Any, Dict, List
 
-from .core import RNG, Game, Quest, Refused, Trophy, chips, expected
+from .core import RNG, Game, Quest, Refused, Trophy, expected
 
 # A crystal bounces left or right at each row with equal chance; the number of
 # rights is the slot it lands in.
@@ -30,7 +30,7 @@ def play(table, d):
         raise Refused("Unknown risk level.")
     bet, _ = table.place(d.get("bet"))
     fall = drop(risk)
-    payout = chips(bet, fall["pay"])
+    payout = table.pay(bet, fall["pay"])
     facts = {"drops": 1, "plinko_5x": int(fall["pay"] >= 5), "edge": int(fall["slot"] in (0, ROWS))}
     return {**fall, "bet": bet, "payout": payout, "events": table.finish(bet, payout, fall["pay"], facts)}
 

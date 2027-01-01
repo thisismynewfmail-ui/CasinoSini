@@ -25,7 +25,7 @@ export class Odometer {
     const text = value.toLocaleString('en-US', { minimumFractionDigits: this.decimals, maximumFractionDigits: this.decimals });
     if (text === this.text) return;
     const old = this.text;
-    this.text = text;
+    this.text = text; this.node.style.setProperty('--chars', text.length);
     if (text.length !== old.length) {
       this.node.innerHTML = [...text].map((ch, i) => {
         if (!/\d/.test(ch)) return `<span>${ch}</span>`;
@@ -93,6 +93,7 @@ export const hud = {
       rank.style.setProperty('--p', level.progress);
       rank.firstElementChild.textContent = level.level;
       rank.lastElementChild.textContent = level.title;
+      $('.hud').style.setProperty('--xp', level.progress);
       rank.title = `Rank ${level.level}, ${level.title}. ${fmt(level.need - level.into)} XP to the next.`;
     }
     const streak = $('#streak');
@@ -401,7 +402,7 @@ export function dialog(title, html, onClose) {
 let sheet = null;
 /** The odds sheet for this game. html may be a function, read when opened. */
 export function setOdds(title, html) { sheet = { title, html }; }
-export const openOdds = () => sheet && dialog(sheet.title, typeof sheet.html === 'function' ? sheet.html() : sheet.html);
+export const openOdds = () => sheet && dialog(sheet.title, `${typeof sheet.html === 'function' ? sheet.html() : sheet.html}<p>Fractions of a chip are saved up and paid once they make a whole one.</p>`);
 
 function openMenu() {
   const s = hud.state.session, mins = Math.floor(s.elapsed_sec / 60);

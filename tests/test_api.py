@@ -1,13 +1,15 @@
 """The API, end to end, against a throwaway data folder."""
 import json
 import os
+import random
 import threading
 import time
 import unittest
 from unittest import mock
 
 from app import economy, server, store
-from app.games import GAMES, chips, crash, geniesgold, mines, wheel
+from app.games import GAMES, chips, crash, geniesgold, mines, plinko, wheel
+from app.table import Table
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -147,6 +149,24 @@ class Bets(Casino):
         [t.start() for t in threads]; [t.join() for t in threads]
         s = self.rec()["stats"]
         self.assertEqual((s["games_played"], s["total_wagered"]), (60, 600))
+
+
+class Fractions(unittest.TestCase):
+    """Whole chips only, and still exact: what is rounded off one payout is added to a later one."""
+
+    def test_nothing_is_lost_or_made(self):
+        table, rng, owed, paid = Table({}, {}, GAMES["plinko"]), random.Random(4), 0.0, 0
+        for _ in range(4000):
+            bet, pay = rng.choice([5, 7, 10, 33]), rng.choice([0.3, 0.5, 1.07, 1.1, 1.25, 2.36])
+            owed += bet * pay
+            paid += table.pay(bet, pay)
+            self.assertTrue(-1e-3 <= owed - paid < 1, (owed, paid))
+
+    def test_the_smallest_bet_returns_what_any_bet_does(self):
+        odds, rng = plinko.odds(), random.Random(9)
+        for risk, pays in plinko.TABLES.items():
+            table, drops = Table({}, {}, GAMES["plinko"]), rng.choices(pays, odds, k=40_000)
+            self.assertAlmostEqual(sum(table.pay(5, p) for p in drops) / 5, sum(drops), delta=1)
 
 
 class Slots(Casino):

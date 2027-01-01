@@ -164,7 +164,7 @@ class GeniesGold(unittest.TestCase):
 
 class Chips(unittest.TestCase):
     def test_rounds_to_nearest(self):
-        self.assertEqual([chips(5, 0.5), chips(10, 1.07), chips(10, 1.04), chips(5, 1.5)], [3, 11, 10, 8])
+        self.assertEqual([chips(5, 0.5), chips(10, 1.07), chips(10, 1.04), chips(5, 1.5)], [2, 10, 10, 7])
 
 
 if __name__ == "__main__":

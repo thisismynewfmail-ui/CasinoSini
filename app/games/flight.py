@@ -11,7 +11,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from .core import RNG, Refused, chips
+from .core import RNG, Refused
 
 GRACE = 0.5          # how far behind the clock a cash-out may arrive and still pay what was on screen
 
@@ -122,7 +122,7 @@ class Flight:
         if d.get("half"):
             if not self.halves or f["share"] < 1:
                 raise Refused("Half is already banked.")
-            f.update(share=0.5, secured=chips(f["bet"] * 0.5, pay), half_pay=pay)
+            f.update(share=0.5, secured=table.pay(f["bet"] * 0.5, pay), half_pay=pay)
             return {"round": f["id"], "result": "half", "pay": pay, "secured": f["secured"]}
         return self.land(table, "cashed", pay)
 
@@ -130,7 +130,7 @@ class Flight:
         f = table.open
         last = self.finish(f)
         end = last["end"]
-        payout = f["secured"] + (chips(f["bet"] * f["share"], pay) if pay else 0)
+        payout = f["secured"] + (table.pay(f["bet"] * f["share"], pay) if pay else 0)
         facts = {f"{table.game.id}_2x": int(pay >= 2), f"{table.game.id}_5x": int(pay >= 5),
                  "out": int(pay), "halved": int(f["share"] < 1), "jumps": self.cleared(pay, f["ramps"])}
         events = table.finish(f["bet"], payout, pay if pay else payout / f["bet"], facts)

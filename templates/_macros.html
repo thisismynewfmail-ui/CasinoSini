@@ -3,10 +3,12 @@
 {% macro hud(back) %}
 <header class="hud">
   {% if back %}<a class="pod round" href="/lobby" aria-label="Back to the lobby">{{ icon('back') }}</a>{% endif %}
-  <div class="pod balance" id="balance"><span class="sr">Balance</span>{{ icon('chip') }}<span class="odo" id="balance-n"></span></div>
+  <div class="wallet">
+    <div class="pod balance" id="balance"><span class="sr">Balance</span>{{ icon('chip') }}<span class="odo" id="balance-n"></span></div>
+    <div class="pod streak" id="streak" hidden title="Wins in a row">{{ icon('flame') }}<b>0</b></div>
+  </div>
   <button class="pod lampy" id="lamp" aria-label="Genie's lamp">{{ icon('lamp') }}{{ icon('lamp') }}<span class="n" hidden></span></button>
   {% if back %}<button class="pod round jobpod" id="jobs-pod" aria-label="Tonight's jobs" aria-expanded="false">{{ icon('target') }}<span class="n" hidden></span></button>{% endif %}
-  <div class="pod streak" id="streak" hidden title="Wins in a row">{{ icon('flame') }}<b>0</b></div>
   <span class="gap"></span>
   <div class="pod tonight" id="tonight" title="Chips won minus chips bet since you signed in">Tonight <b>0</b></div>
   <a class="pod rank" id="rank" href="/lobby#trophies" aria-label="Your rank"><i>1</i><small></small></a>

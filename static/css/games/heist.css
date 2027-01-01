@@ -1,0 +1,37 @@
+/* ---- Neon Heist ---- */
+.heist { display: grid; grid-template-columns: clamp(112px, 11vw, 172px) minmax(0, 1fr) clamp(196px, 17.5vw, 268px); align-items: center; gap: 10px; height: 100%; min-height: 0; padding: 0 18px; }
+.machine { position: relative; height: 100%; min-height: 0; min-width: 0; } .machine canvas { position: absolute; inset: 0; margin: auto; display: block; }
+
+/* The alarm: five lights that climb */
+.tower { display: grid; gap: 14px; }
+.alarm { --heat: #27e9ff; list-style: none; display: grid; gap: 7px; padding: 10px; border-radius: 20px; background: linear-gradient(180deg, #0d0b2af0, #060517f0); border: 2px solid color-mix(in srgb, var(--heat) 70%, transparent); box-shadow: 0 0 26px color-mix(in srgb, var(--heat) 34%, transparent), inset 0 0 26px color-mix(in srgb, var(--heat) 14%, transparent); transition: border-color 0.3s, box-shadow 0.3s; }
+.alarm li { --c: #27e9ff; display: grid; place-items: center; height: clamp(42px, 8.6vh, 78px); border-radius: 12px; background: #0a0c24; border: 1.5px solid #ffffff12; transition: background 0.25s, box-shadow 0.25s, transform 0.3s var(--spring); }
+.alarm li b { font: 400 clamp(26px, 2.6vw, 42px)/1 var(--num); padding-top: 0.1em; color: #4b5586; transition: color 0.2s; }
+.alarm li[data-m="2"] { --c: #8f7bff; } .alarm li[data-m="3"] { --c: #ff3d9a; } .alarm li[data-m="5"] { --c: #ff3a6a; } .alarm li[data-m="8"] { --c: #ff2a2a; }
+.alarm li.lit { background: color-mix(in srgb, var(--c) 30%, #0a0c24); border-color: color-mix(in srgb, var(--c) 60%, transparent); } .alarm li.lit b { color: color-mix(in srgb, var(--c) 70%, #fff); }
+.alarm li.now { transform: scale(1.09); background: linear-gradient(180deg, color-mix(in srgb, var(--c) 60%, #fff), var(--c) 60%); border-color: #fff; box-shadow: 0 0 36px var(--c), 0 0 90px color-mix(in srgb, var(--c) 50%, transparent); } .alarm li.now b { color: #12001c; }
+.alarm.hot li.now { animation: alarm 0.62s ease-in-out infinite alternate; } @keyframes alarm { to { box-shadow: 0 0 60px var(--c), 0 0 130px var(--c); } }
+
+.locks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; } .locks i { display: grid; place-items: center; aspect-ratio: 1; border-radius: 12px; color: #46507f; background: #0a0c24e6; border: 1.5px solid #ffffff14; transition: 0.3s var(--spring); } .locks .ic { width: 58%; height: 58%; stroke-width: 1.7; }
+.locks i.on { color: #02141c; background: linear-gradient(180deg, #d8fbff, #27e9ff); border-color: #fff; box-shadow: 0 0 30px #27e9ff; transform: scale(1.06); }
+
+/* What this drop has brought in */
+.haul { align-self: center; display: grid; align-content: start; gap: 8px; height: min(74%, 560px); overflow: hidden; } .haul h2 { font-size: 15px; font-weight: 600; color: var(--muted); }
+.haul ol { list-style: none; display: grid; gap: 7px; align-content: start; } .haul li { --c: #27e9ff; display: grid; grid-template-columns: 46px 1fr auto; align-items: center; gap: 10px; padding: 5px 13px 5px 6px; border-radius: 14px; background: linear-gradient(90deg, color-mix(in srgb, var(--c) 24%, #0a0820e6), #0a0820e6 75%); border: 1px solid color-mix(in srgb, var(--c) 42%, transparent); animation: taken 0.45s var(--out); } @keyframes taken { from { opacity: 0; transform: translateX(-60px) scale(0.7); } }
+.haul li img { width: 46px; display: block; } .haul li div { font-weight: 600; font-size: 14.5px; line-height: 1.25; } .haul li small { display: block; font-size: 13.5px; font-weight: 500; color: var(--muted); } .haul li .chips { font: 400 22px/1 var(--num); } .haul li:nth-child(n+7) { display: none; } .haul.old { opacity: 0.35; transition: opacity 0.4s; }
+
+.feature { position: absolute; z-index: 3; left: 50%; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 14px; padding: 7px 20px; border-radius: 999px; white-space: nowrap; background: linear-gradient(180deg, #5a3804, #241402); border: 2px solid var(--gold); box-shadow: 0 0 34px #ffb52e88; font-weight: 700; } .feature b { font: 400 21px/1.1 var(--num); padding-top: 3px; color: var(--gold-hi); }
+
+/* The door */
+.vaultroom { position: fixed; inset: 0; z-index: 54; background: #04050f; animation: fade-in 0.3s; overflow: hidden; } .vaultroom canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.vaultroom > div { position: absolute; left: 0; right: 0; bottom: max(4vh, 20px); display: grid; justify-items: center; gap: 10px; text-align: center; padding: 0 16px; text-shadow: 0 2px 14px #000; }
+.vaultroom h2 { font: 400 clamp(44px, 7.4vw, 92px)/0.95 var(--num); color: #eafcff; filter: drop-shadow(0 0 26px #27e9ffaa); } .vaultroom h2.won { color: var(--gold); filter: drop-shadow(0 4px 0 #000a) drop-shadow(0 0 40px #ffb52e); animation: letter 0.55s var(--spring); } .vaultroom p { color: #b9d9ea; font-size: 18px; } .vaultroom .go { margin-top: 6px; min-width: 220px; } .vaultroom.going .go { visibility: hidden; }
+.vaultroom.leaving { animation: fade-out 0.45s forwards; }
+
+.ways { display: grid; grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)); gap: 10px; } .ways > div { display: grid; grid-template-columns: 56px 1fr; align-items: center; gap: 8px; padding: 8px 12px 8px 6px; border-radius: 14px; background: #060919a6; } .ways img { width: 56px; } .ways small { display: flex; justify-content: space-between; font-size: 14.5px; color: var(--muted); } .ways small b { color: var(--gold); }
+
+@media (max-width: 1180px) {
+  .heist { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 4px; padding: 0 10px; } .haul { display: none; }
+  .tower { grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; gap: 8px; max-width: 760px; width: 100%; justify-self: center; } .alarm { grid-auto-flow: column; grid-auto-columns: 1fr; direction: rtl; padding: 6px; gap: 5px; border-radius: 16px; } .alarm li { direction: ltr; height: 44px; border-radius: 10px; } .alarm li b { font-size: 25px; } .locks { grid-template-columns: repeat(3, 38px); gap: 5px; align-items: center; } .locks i { border-radius: 10px; }
+}
+@media (max-width: 700px) { .heist { padding: 0 6px; } .feature { gap: 9px; padding: 5px 14px; font-size: 14.5px; } .feature b { font-size: 18px; } .locks { grid-template-columns: repeat(3, 32px); } }

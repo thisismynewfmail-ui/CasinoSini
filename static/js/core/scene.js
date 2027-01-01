@@ -12,7 +12,7 @@ const worlds = new Map();
 const UNIFORMS = ['R', 'T', 'M', 'E', 'P', 'F'];
 
 /** Live inputs. Games write energy and params; they ease towards what is set. */
-export const scene = { energy: 0, rest: 0, params: [0, 0, 0, 0], name: null, fps: 30, max: 0.85, time: 0 };
+export const scene = { energy: 0, rest: 0, params: [0, 0, 0, 0], name: null, fps: 30, max: 0.85, time: 0, drawn: -1 };   // drawn: when it last painted
 const now = { energy: 0, params: [0, 0, 0, 0], mx: 0, my: 0, tx: 0, ty: 0 };
 const STILL = { energy: 0, params: [0, 0, 0, 0], mx: 0, my: 0 };
 let from = null, fade = 1, fadeMs = 1, scale = 0.6, since = 0, judged = 0, painter = null, triangle = null;
@@ -38,22 +38,29 @@ export async function loadWorld(name) {
   return worlds.get(name);
 }
 
+// Where the browser can compile on another thread, a world that isn't ready yet is simply not drawn yet
+const later = gl?.getExtension('KHR_parallel_shader_compile');
+
 function program(name) {
-  if (programs.has(name)) return programs.get(name);
-  const make = (type, src) => {
-    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) console.error(`scene ${name}:`, gl.getShaderInfoLog(s));
-    return s;
-  };
-  const p = gl.createProgram();
-  gl.attachShader(p, make(gl.VERTEX_SHADER, 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}'));
-  gl.attachShader(p, make(gl.FRAGMENT_SHADER, build(worlds.get(name).glsl)));
-  gl.bindAttribLocation(p, 0, 'a');
-  gl.linkProgram(p);
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { programs.set(name, null); return null; }
-  const u = Object.fromEntries(UNIFORMS.map(k => [k, gl.getUniformLocation(p, k)]));
-  programs.set(name, { p, u });
-  return programs.get(name);
+  let pr = programs.get(name);
+  if (!pr) {
+    const part = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+    pr = { p: gl.createProgram(), fs: part(gl.FRAGMENT_SHADER, build(worlds.get(name).glsl)) };
+    gl.attachShader(pr.p, part(gl.VERTEX_SHADER, 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}'));
+    gl.attachShader(pr.p, pr.fs);
+    gl.bindAttribLocation(pr.p, 0, 'a');
+    gl.linkProgram(pr.p);
+    programs.set(name, pr);
+  }
+  if (pr.u) return pr;
+  if (pr.broken || (later && !gl.getProgramParameter(pr.p, later.COMPLETION_STATUS_KHR))) return null;
+  if (!gl.getProgramParameter(pr.p, gl.LINK_STATUS)) {
+    pr.broken = true;
+    if (!gl.isContextLost()) console.error(`scene ${name}:`, gl.getShaderInfoLog(pr.fs));
+    return null;
+  }
+  pr.u = Object.fromEntries(UNIFORMS.map(k => [k, gl.getUniformLocation(pr.p, k)]));
+  return pr;
 }
 
 let wanted = null;
@@ -65,12 +72,12 @@ export async function setScene(name, ms = 900) {
   from = scene.name; scene.name = name;
   fade = from ? 0 : 1; fadeMs = ms;
 }
-/** Compile the others while the page is idle, so switching never stutters. */
+/** Get worlds ready one by one while the page is idle, so reaching them never stutters. */
 export const warm = names => {
   if (!gl) return;
-  const rest = names.filter(n => !programs.has(n));
-  const next = async () => { const n = rest.shift(); if (n) { await loadWorld(n); program(n); (window.requestIdleCallback || setTimeout)(next, { timeout: 900 }); } };
-  setTimeout(next, 700);
+  const rest = names.filter(n => !programs.has(n)), idle = window.requestIdleCallback || setTimeout;
+  const next = async () => { const n = rest.shift(); if (!n) return; await loadWorld(n).then(() => program(n), () => {}); idle(next, { timeout: 900 }); };
+  idle(next, { timeout: 900 });
 };
 /** A surge of light that settles back. */
 export const pulse = (v = 1) => { now.energy = Math.max(now.energy, v); };
@@ -84,7 +91,7 @@ function resize() {
 addEventListener('resize', resize);
 addEventListener('pointermove', e => { now.tx = (e.clientX / innerWidth) * 2 - 1; now.ty = 1 - (e.clientY / innerHeight) * 2; }, { passive: true });
 
-/** Draw a world into whatever is bound. False until its module has loaded. */
+/** Draw a world into whatever is bound. False until it has loaded and compiled. */
 export function drawWorld(name, w, h, look = STILL, alpha = 1) {
   const pr = worlds.has(name) && program(name);
   if (!pr) return false;
@@ -111,7 +118,8 @@ if (gl) {
     now.mx = lerp(now.mx, now.tx, k); now.my = lerp(now.my, now.ty, k);
     now.energy = lerp(now.energy, Math.max(scene.energy, scene.rest), 1 - Math.exp(-real * 2.2));
     for (let i = 0; i < 4; i++) now.params[i] = scene.snap ? scene.params[i] : lerp(now.params[i], scene.params[i], 1 - Math.exp(-real * 5));
-    if (fade < 1) fade = Math.min(1, fade + real * 1000 / fadeMs);
+    const ready = !scene.name || !worlds.has(scene.name) || !!program(scene.name);
+    if (fade < 1 && ready) fade = Math.min(1, fade + real * 1000 / fadeMs);
     since += real;
     if (!(scene.name || painter) || (since < 1 / scene.fps - 0.004 && fade >= 1)) return;
     const passed = since; since = 0;
@@ -120,9 +128,11 @@ if (gl) {
       scale = clamp(next, 0.28, scene.max); resize();
     }
     const w = canvas.width, h = canvas.height;
+    scene.drawn = t;
     if (painter) { painter(passed, w, h, now); return; }
     gl.viewport(0, 0, w, h);
-    if (fade < 1 && from) { drawWorld(from, w, h, now); drawWorld(scene.name, w, h, now, fade); } else drawWorld(scene.name, w, h, now);
+    if (from && (fade < 1 || !ready)) drawWorld(from, w, h, now);
+    drawWorld(scene.name, w, h, now, from ? fade : 1);
   });
 } else {
   document.documentElement.classList.add('no-gl');

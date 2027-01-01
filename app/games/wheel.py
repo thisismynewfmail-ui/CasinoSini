@@ -1,7 +1,7 @@
 """Fortune Wheel: twenty equal segments, three ways to paint them."""
 from typing import Any, Dict
 
-from .core import RNG, Game, Quest, Refused, Trophy, chips, expected
+from .core import RNG, Game, Quest, Refused, Trophy, expected
 
 # Every segment is the same size, so a wheel's odds are just its segment counts.
 
@@ -28,7 +28,7 @@ def play(table, d):
         raise Refused("Unknown wheel.")
     bet, _ = table.place(d.get("bet"))
     turn = spin(wheel)
-    payout = chips(bet, turn["pay"])
+    payout = table.pay(bet, turn["pay"])
     facts = {"wheel_2x": int(turn["pay"] >= 2), "wheel_top": int(turn["pay"] == max(WHEELS[wheel]))}
     return {**turn, "bet": bet, "payout": payout, "events": table.finish(bet, payout, turn["pay"], facts)}
 

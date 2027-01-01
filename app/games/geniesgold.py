@@ -1,7 +1,7 @@
 """Genie's Gold: five reels, twenty lines, a genie who interferes, and three wishes."""
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from .core import RNG, Game, Quest, Refused, Trophy, chips
+from .core import RNG, Game, Quest, Refused, Trophy
 
 COLS, ROWS = 5, 3
 
@@ -190,7 +190,7 @@ def play(table, d):
     turn = spin_reels(blessing=POWER_BLESSING_CHANCE if power else BLESSING_CHANCE)
     tier = jackpot_draw(table.jackpots, bet, power)
     jackpot = {"tier": tier, "amount": table.take_jackpot(tier)} if tier else None
-    lines_paid = chips(bet, turn["pay"])
+    lines_paid = table.pay(bet, turn["pay"])
     payout = lines_paid + (jackpot["amount"] if jackpot else 0)
     facts = {"reels": 1, "blessings": int(bool(turn["wilds"])), "jackpot": int(bool(tier)),
              "wish": int(len(turn["scatters"]) >= 3), "pending": int(len(turn["scatters"]) >= 3)}
@@ -209,7 +209,7 @@ def wish(table, d):
         raise Refused("There's no wish waiting.")
     waiting, table.open = table.open, None
     feature = wish_play(choice, waiting["scatters"])
-    payout = chips(waiting["bet"], feature["pay"])
+    payout = table.pay(waiting["bet"], feature["pay"])
     return {**feature, "bet": waiting["bet"], "payout": payout,
             "events": table.finish(waiting["bet"], payout, feature["pay"], bonus_round=True)}
 

@@ -8,7 +8,7 @@ from collections import Counter
 from itertools import product
 from typing import Any, Dict, List
 
-from .core import RNG, Game, Quest, Refused, Trophy, chips
+from .core import RNG, Game, Quest, Refused, Trophy
 
 BODIES = ("moon", "mars", "venus", "earth", "saturn", "sun")
 DARK = "dark"
@@ -71,7 +71,7 @@ def play(table, d):
         raise Refused("Unknown sky.")
     bet, _ = table.place(d.get("bet"))
     result = turn(sky)
-    payout = chips(bet, result["pay"])
+    payout = table.pay(bet, result["pay"])
     facts = {"orrery_lit": int(result["pay"] > 0), "orrery_aligned": int(result["aligned"]),
              "orrery_suns": int(result["aligned"] and result["bodies"][0] == "sun")}
     return {**result, "sky": sky, "bet": bet, "payout": payout,

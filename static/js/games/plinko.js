@@ -84,9 +84,11 @@ const lens = document.createElement('canvas'), lg = lens.getContext('2d', { alph
 lens.width = 320; lens.height = 200;
 let glassy = null;
 const move = new DOMMatrix();
-/** Copy the sky as it is this frame, brightened, for the crystals to bend. */
-function lookOut() {
-  if (!falling.length && calm()) return;
+let looked = -1;
+/** Copy the sky, brightened, for the crystals to bend. It drifts slowly, so a few looks a second do. */
+function lookOut(now) {
+  if ((!falling.length && calm()) || scene.drawn !== now || (glassy && now - looked < 0.12)) return;
+  looked = now;
   lg.globalCompositeOperation = 'source-over'; lg.drawImage(sky, 0, 0, 320, 200);
   lg.globalCompositeOperation = 'lighter'; lg.drawImage(lens, 0, 0); lg.drawImage(lens, 0, 0);
   glassy = view.g.createPattern(lens, 'repeat');
@@ -173,7 +175,7 @@ function arrive(b) {
 function draw(now, dt) {
   const g = view.begin(), { W, H } = view;
   if (!still) return;
-  lookOut();
+  lookOut(now);
   g.save(); cam.apply(g); g.drawImage(still, 0, 0, W, H);
   // Where your crystals have landed
   const total = buckets.reduce((s, b) => s + b.n, 0);

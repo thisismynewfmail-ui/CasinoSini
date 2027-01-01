@@ -59,7 +59,7 @@ class Nova(unittest.TestCase):
         self.assertEqual(nova.shower("bright", 5), 0)
         self.assertEqual(nova.shower("bright", 9), 1)
         self.assertEqual(nova.shower("bright", 16), 100)
-        self.assertEqual(chips(10, 0.35), 4)
+        self.assertEqual(chips(10, 0.35), 3)
 
 
 if __name__ == "__main__":

@@ -5,6 +5,9 @@ body.lobby { overflow-x: clip; }
 body.lobby .hud { position: fixed; inset: 0 0 auto; z-index: 30; transition: opacity 0.4s; } body.lobby .hud::before { content: ""; position: absolute; inset: 0 0 -26px; z-index: -1; pointer-events: none; background: linear-gradient(rgba(3, 4, 14, 0.92), transparent); opacity: var(--lift, 0); }
 .veil { position: fixed; inset: 0; z-index: -1; pointer-events: none; background: linear-gradient(180deg, rgba(5, 4, 20, 0.5), rgba(5, 4, 20, 0.86)); opacity: var(--lift, 0); }
 
+/* Only seen if the street takes more than a moment to build */
+.loader { position: fixed; inset: 0; z-index: 0; display: grid; place-content: center; font: 400 clamp(40px, 9vw, 110px)/1 var(--sign); text-shadow: 0 0 0.16em var(--cyan), 0 0 0.5em var(--cyan); animation: fade-in 0.5s 0.5s backwards, hum-slow 1.6s 1s infinite; transition: opacity 0.4s; pointer-events: none; } .built .loader { animation: none; opacity: 0; visibility: hidden; transition: opacity 0.4s, visibility 0s 0.4s; } @keyframes hum-slow { 50% { opacity: 0.45; } }
+
 /* ---- The Strip ---- */
 .strip { position: relative; height: 100svh; min-height: 540px; touch-action: pan-y; user-select: none; -webkit-user-select: none; overflow: clip; transition: opacity 0.45s; }
 .strip::before, .strip::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0; transition: opacity 0.9s; background: radial-gradient(58% 74% at 12% 52%, rgba(4, 2, 18, 0.84), rgba(4, 2, 18, 0.45) 56%, transparent 78%); } .strip::after { transform: scaleX(-1); }

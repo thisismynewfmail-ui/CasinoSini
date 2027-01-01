@@ -1,7 +1,7 @@
 """Nova Drop: one comet, a field of stars, and some of the stars are about to blow."""
 from typing import Any, Dict, List, Tuple
 
-from .core import RNG, Game, Quest, Refused, Trophy, chips
+from .core import RNG, Game, Quest, Refused, Trophy
 
 # A comet passes one star in each row and swings left or right with equal chance; the
 # number of rights is the well it ends in. A nova doesn't choose: it splits the comet and
@@ -113,7 +113,7 @@ def play(table, d):
         raise Refused("Unknown sky.")
     bet, _ = table.place(d.get("bet"))
     result = drop(board)
-    payout = chips(bet, result["pay"])
+    payout = table.pay(bet, result["pay"])
     n = result["comets"]
     facts = {"nova_drops": 1, "nova_8": int(n >= 8), "nova_12": int(n >= 12), "nova_24": int(n >= 24)}
     return {**result, "bet": bet, "payout": payout, "events": table.finish(bet, payout, result["pay"], facts)}

@@ -188,7 +188,7 @@ function show(d, over) {
   box.style.setProperty('--hot', shown.hue); box.classList.toggle('live', !over);
   let from = 1;
   $$('#rungs li').forEach((li, i) => { const need = boards[shown.sky].showers[i][0]; li.style.setProperty('--v', clamp((n - from) / (need - from))); li.classList.toggle('won', n >= need); from = need; });
-  const sum = over ? shown.r.payout : Math.floor((shown.paid + shown.prize) * shown.r.stake + 0.5);
+  const sum = over ? shown.r.payout : Math.floor((shown.paid + shown.prize) * shown.r.stake + 1e-9);
   $('#sum').innerHTML = `<span>This drop</span>${chips(sum, sum > shown.r.stake ? '' : 'cool')}`;
 }
 

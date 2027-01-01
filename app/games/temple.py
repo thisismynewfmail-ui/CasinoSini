@@ -60,7 +60,7 @@ def _end(table, hit: Optional[int]) -> Dict[str, Any]:
     r, table.open = table.open, None
     level, floors = r["level"], len(r["path"])
     pay = 0 if hit is not None else multiplier(level, floors)
-    payout = chips(r["bet"], pay) if pay else 0
+    payout = table.pay(r["bet"], pay) if pay else 0
     summit = hit is None and floors == FLOORS
     facts = {"floors": floors, "temple_bank": int(hit is None), "temple_6": int(hit is None and floors >= 6),
              "summit": int(summit), "summit_hard": int(summit and chance(level, 1) <= 0.5)}

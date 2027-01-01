@@ -60,7 +60,7 @@ def _end(table, hit: Optional[int]) -> Dict[str, Any]:
     r, table.open = table.open, None
     gems = len(r["gems"])
     pay = 0 if hit is not None else multiplier(r["bombs"], gems)
-    payout = chips(r["bet"], pay) if pay else 0
+    payout = table.pay(r["bet"], pay) if pay else 0
     sweep = hit is None and gems == TILES - r["bombs"]
     facts = {"gems": gems, "mines_5": int(hit is None and gems >= 5), "sweep": int(sweep)}
     return {"over": True, "hit": hit, "board": r["board"], "gems": r["gems"], "pay": pay,

@@ -2,7 +2,7 @@
 import math
 from typing import Any, Dict, List
 
-from .core import RNG, Game, Quest, Refused, Trophy, chips
+from .core import RNG, Game, Quest, Refused, Trophy
 
 # The ball meets a pin in each of ten rows and goes left or right with equal chance, so the
 # pocket is the number of rights. A pocket marked AGAIN doubles the ball's multiplier and
@@ -53,7 +53,7 @@ def play(table, d):
         raise Refused("Unknown board.")
     bet, _ = table.place(d.get("bet"))
     ball = launch(mode)
-    payout = chips(bet, ball["pay"])
+    payout = table.pay(bet, ball["pay"])
     facts = {"cat_balls": 1, "cat_again": ball["again"], "cat_three": int(ball["again"] >= 3), "cat_golden": int(ball["golden"])}
     return {**ball, "bet": bet, "payout": payout, "events": table.finish(bet, payout, ball["pay"], facts)}
 

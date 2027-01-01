@@ -213,6 +213,7 @@ input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; border: 0; bo
 
 ::view-transition-old(root) { animation: 0.25s ease-in both fade-out; } ::view-transition-new(root) { animation: 0.35s ease-out both fade-in; }
 
+@media (max-width: 480px) { dialog > header { padding-left: 18px; } dialog .sheet { padding-inline: 16px; } .sheet table { font-size: 14px; } .sheet td, .sheet th { padding: 7px 3px; } .sheet th { font-size: 13px; } }
 @media (max-width: 900px) { #notices { top: calc(var(--hud) + 6px); } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }

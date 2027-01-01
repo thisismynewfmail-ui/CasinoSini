@@ -26,7 +26,7 @@ export const flight = { mode: 'idle', mult: 1, t: 0, ramps: [], bet: 0, share: 1
 const stage = $('.flight'), box = $('#mult'), multN = $('#mult-n'), zoneN = $('#zone');
 let game, t0 = 0, goal = null, listening = null, whole = 1, zone = '', busy = false, auto = false, halfBtn = null, safe = null;
 const turbo = () => prefs.get('turbo');
-const worth = (share = flight.share) => Math.floor(flight.bet * share * flight.mult + 0.5);
+const worth = (share = flight.share) => Math.floor(flight.bet * share * flight.mult + 1e-9);
 
 export const mark = text => { if (text !== zone) { zone = text; zoneN.textContent = text; zoneN.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 480, easing: 'ease-out' }); } };
 export const show = (text, cls = '') => { if (multN.textContent !== text) multN.textContent = text; box.className = `mult ${cls}`; };

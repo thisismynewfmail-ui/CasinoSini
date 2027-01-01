@@ -67,7 +67,7 @@ def _end(table, hit: Optional[int]) -> Dict[str, Any]:
     r, table.open = table.open, None
     finds = [r["sand"][spot] for spot in r["dug"]]
     pay = 0 if hit is not None else worth(finds)
-    payout = chips(r["bet"], pay) if pay else 0
+    payout = table.pay(r["bet"], pay) if pay else 0
     facts = {"finds": len(finds), "cove_bank": int(hit is None), "cove_2x": int(pay >= 2), "cove_5x": int(pay >= 5),
              "cove_10x": int(pay >= 10), "cove_eye": finds.count(len(TREASURES) - 1)}
     return {"over": True, "hit": hit, "sand": r["sand"], "dug": r["dug"], "finds": finds, "tide": r["tide"],

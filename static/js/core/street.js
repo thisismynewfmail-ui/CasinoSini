@@ -3,7 +3,7 @@
 // flies through a screen into its game, or drives the whole length behind the sign-in.
 import { clamp, lerp, rand, pick, calm, TAU } from './util.js';
 import { ease, tween } from './loop.js';
-import { gl, scene, paintWith, drawWorld, loadWorld, bindTriangle } from './scene.js';
+import { gl, scene, paintWith, drawWorld, loadWorld, warm, bindTriangle } from './scene.js';
 import { NOISE } from './shaders.js';
 
 const GAP = 9, WALL = 8.6, LOT = 12;                       // metres: between venues, road centre to wall, frontage
@@ -165,18 +165,21 @@ void main(){vec2 c=V-MID;vec3 o;
 
 const ATTRIBS = { sky: ['a'], wall: ['p', 'uv', 'm', 'n', 'c'], quad: ['a'], glow: ['p', 'k', 's', 'c'], road: ['a'], rain: ['a'], bright: ['a'], blur: ['a'], post: ['a'] };
 
-function compile(name) {
-  const [vs, fs] = SHADERS[name], p = gl.createProgram();
-  for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
-    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) console.error(`street ${name}:`, gl.getShaderInfoLog(s));
-    gl.attachShader(p, s);
-  }
-  ATTRIBS[name].forEach((a, i) => gl.bindAttribLocation(p, i, a));
-  gl.linkProgram(p);
-  const u = {};
-  for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) { const a = gl.getActiveUniform(p, i), n = a.name.replace('[0]', ''); u[n] = { at: gl.getUniformLocation(p, a.name), type: a.type }; }
-  return { p, u };
+/** Every program is started before any is waited for, so the driver can work on them side by side. */
+function compileAll() {
+  const started = Object.entries(SHADERS).map(([name, sources]) => {
+    const p = gl.createProgram();
+    const parts = sources.map((src, i) => { const s = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(p, s); return s; });
+    ATTRIBS[name].forEach((a, i) => gl.bindAttribLocation(p, i, a));
+    gl.linkProgram(p);
+    return { name, p, parts };
+  });
+  return Object.fromEntries(started.map(({ name, p, parts }) => {
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) console.error(`street ${name}:`, ...parts.map(s => gl.getShaderInfoLog(s)));
+    const u = {};
+    for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) { const a = gl.getActiveUniform(p, i); u[a.name.replace('[0]', '')] = { at: gl.getUniformLocation(p, a.name), type: a.type }; }
+    return [name, { p, u }];
+  }));
 }
 const SETTERS = { 0x1406: 'uniform1f', 0x8B50: 'uniform2fv', 0x8B51: 'uniform3fv', 0x8B52: 'uniform4fv', 0x8B5E: 'uniform1i' };
 function put(prog, values) {
@@ -292,7 +295,7 @@ export class Street {
 
   async build() {
     if (!gl) return this;
-    this.pr = Object.fromEntries(Object.keys(SHADERS).map(k => [k, compile(k)]));
+    this.pr = compileAll();
     this.raise();
     const f = document.fonts;
     await Promise.all([...this.games.map(g => f.load(`90px "Logo ${g.id}"`, g.name).catch(() => {})), f.load('600 60px "Chakra Petch Tabular"'), f.load('60px "Tilt Neon"')]);
@@ -303,6 +306,7 @@ export class Street {
     gl.canvas.addEventListener('webglcontextrestored', () => location.reload());
     scene.fps = 60; scene.max = 1.1; scene.name ??= '';
     paintWith((dt, w, h, now) => this.frame(dt, w, h, now));
+    warm(this.games.map(g => g.world));
     return this;
   }
 
@@ -651,7 +655,7 @@ export class Street {
       if (a < 0) { const q = 1 + a / 0.75, y = 3 + (f.y - 3) * (1 - (1 - q) ** 2); for (let k = 0; k < 4; k++) add(f.x + Math.sin(y * 0.8) * 0.1, y - k * 0.55, f.z, 0.5 - k * 0.08, 0.7 - k * 0.1, 1.4 / (k + 1), 1 / (k + 1), 0.5 / (k + 1)); continue; }
       if (!f.sparks) { f.sparks = Array.from({ length: 46 }, () => { const h = rand(-1, 1), w = rand(TAU), r = Math.sqrt(1 - h * h), v = rand(7.5, 11); return [Math.cos(w) * r * v, h * v, Math.sin(w) * r * v, rand()]; }); f.onburst?.(); }
       const go = (1 - Math.exp(-a * 2.3)) / 2.3, fade = Math.max(0, 1 - a / 2) ** 1.6;
-      if (a < 0.16) add(f.x, f.y, f.z, 9, 9, f.c[0], f.c[1], f.c[2]);
+      if (a < 0.2) { const e = 0.5 * (1 - a / 0.2); add(f.x, f.y, f.z, 6, 6, f.c[0] * e, f.c[1] * e, f.c[2] * e); }
       for (const [x, y, z, j] of f.sparks) { const e = fade * (j > 0.6 ? 0.55 + 0.75 * Math.sin(t * 40 + j * 90) : 1) * 2.6, size = 0.34 + 0.3 * fade; add(f.x + x * go, f.y + y * go - 1.5 * a * a, f.z + z * go, size, size, (f.c[0] * 0.8 + 0.2) * e, (f.c[1] * 0.8 + 0.2) * e, (f.c[2] * 0.8 + 0.2) * e); }
     }
     for (const m of this.walkers) { m.t += dt; m.z += m.v * dt; if (m.z > cam.z + 6) m.z -= 56; if (m.z < cam.z - 50) m.z += 56; }
@@ -684,7 +688,7 @@ export class Street {
   /** Fireworks over the far end of the street. */
   fireworks(n = 4, colors = ['#ffc940', '#ff3d9a', '#27e9ff', '#35f39a'], onburst) {
     if (!gl || !this.cam || calm()) return;
-    for (let k = 0; k < n; k++) this.shells.push({ at: scene.time + 0.75 + k * rand(0.22, 0.5), x: this.cam.x * 0.4 + rand(-9, 9), y: rand(14, 24), z: this.cam.z - rand(34, 58), c: rgb(pick(colors)), onburst });
+    for (let k = 0; k < n; k++) this.shells.push({ at: scene.time + 0.75 + k * rand(0.22, 0.5), x: this.cam.x * 0.4 + rand(-10, 10), y: rand(12, 21), z: this.cam.z - rand(42, 70), c: rgb(pick(colors)), onburst });
   }
   hover(i) { this.games.forEach(g => { g.hotTo = g.i === i ? 1 : 0; }); }
   walk(i) { this.to = clamp(i, 0, this.n - 1); if (calm()) { this.u = this.to; this.v = 0; this.fade = 0.25; } }
