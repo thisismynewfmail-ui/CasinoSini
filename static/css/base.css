@@ -211,9 +211,7 @@ input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; border: 0; bo
 .refill { position: fixed; inset: 0; z-index: 54; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 24px; text-align: center; background: rgba(3, 4, 14, 0.84); backdrop-filter: blur(8px); animation: fade-in 0.4s; }
 .refill h2 { font: 400 clamp(44px, 9vw, 84px)/0.95 var(--num); } .refill p { max-width: 34ch; color: var(--muted); font-size: 18px; margin-bottom: 8px; }
 
-@view-transition { navigation: auto; }
-::view-transition-old(root) { animation: 0.28s ease-in both vt-out; } ::view-transition-new(root) { animation: 0.42s var(--out) both vt-in; }
-@keyframes vt-out { to { opacity: 0; transform: scale(1.06); filter: blur(6px); } } @keyframes vt-in { from { opacity: 0; transform: scale(0.97); } }
+::view-transition-old(root) { animation: 0.25s ease-in both fade-out; } ::view-transition-new(root) { animation: 0.35s ease-out both fade-in; }
 
 @media (max-width: 900px) { #notices { top: calc(var(--hud) + 6px); } }
 @media (prefers-reduced-motion: reduce) {

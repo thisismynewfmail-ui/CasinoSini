@@ -20,7 +20,8 @@ class Sound {
     squash.threshold.value = -14; squash.ratio.value = 5; squash.release.value = 0.18;
     this.master.connect(squash).connect(c.destination);
     this.sfx = c.createGain(); this.sfx.connect(this.master);
-    this.music = c.createGain(); this.music.connect(this.master);
+    this.music = c.createGain(); this.door = c.createBiquadFilter(); this.door.type = 'lowpass';
+    this.music.connect(this.door).connect(this.master);
 
     const len = c.sampleRate * 2.2, ir = c.createBuffer(2, len, c.sampleRate);
     for (let ch = 0; ch < 2; ch++) {
@@ -44,7 +45,10 @@ class Sound {
     this.master.gain.setTargetAtTime(prefs.get('muted') ? 0 : 0.9, t, 0.03);
     this.sfx.gain.setTargetAtTime(prefs.get('sfx'), t, 0.03);
     this.music.gain.setTargetAtTime(prefs.get('music') * 0.5, t, 0.2);
+    this.door.frequency.setTargetAtTime(this.outside ? 620 : 19000, t, 0.35);
   }
+  /** Hear the music through the venue's door, or from inside. */
+  step(outside) { if (this.outside !== outside) { this.outside = outside; this.levels(); } }
 
   get on() { return !!this.ctx && this.ctx.state === 'running' && !prefs.get('muted'); }
 

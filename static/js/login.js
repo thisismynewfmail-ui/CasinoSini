@@ -1,113 +1,96 @@
-(function () {
-    "use strict";
+// The front door: the Strip drives by behind the sign, and signing in puts your foot down.
+import { $, $$, boot, icon, fmt, centre, lerp, prefs, calm } from './core/util.js';
+import { onFrame, sleep } from './core/loop.js';
+import { sound } from './core/audio.js';
+import * as fx from './core/fx.js';
+import { start, Odometer } from './core/shell.js';
+import { Street } from './core/street.js';
+import { get, post } from './core/api.js';
+import { loadWorld } from './core/scene.js';
 
-    const tabs = document.querySelectorAll(".tab");
-    const formSignin = document.getElementById("form-signin");
-    const formSignup = document.getElementById("form-signup");
-    const errBox = document.getElementById("msg-error");
-    const noticeBox = document.getElementById("msg-notice");
+sound.outside = true;
+start(null, {});
+loadWorld('city').then(w => sound.score.play(w.music));
 
-    function showError(text) {
-        noticeBox.style.display = "none";
-        errBox.style.display = "block";
-        errBox.textContent = text;
-    }
-    function showNotice(text) {
-        errBox.style.display = "none";
-        noticeBox.style.display = "block";
-        noticeBox.textContent = text;
-    }
-    function clearMsgs() {
-        errBox.style.display = "none";
-        noticeBox.style.display = "none";
-    }
+// ---- The sign leans towards the pointer ----
 
-    const headline   = document.getElementById("login-headline");
-    const subhead    = document.getElementById("login-subhead");
-    const modeTag    = document.getElementById("login-mode-tag");
-    const modeCopy = {
-        signin: {
-            tag: "Returning",
-            h:   "Welcome back to the tables.",
-            p:   "Sign in to pick up where you left off.",
-        },
-        signup: {
-            tag: "Beginning",
-            h:   "Join the house.",
-            p:   "Create an account and claim your starting chips.",
-        },
-    };
-    function applyMode(which) {
-        document.body.classList.remove("mode-signin", "mode-signup");
-        document.body.classList.add("mode-" + which);
-        const c = modeCopy[which] || modeCopy.signin;
-        if (headline) headline.textContent = c.h;
-        if (subhead)  subhead.textContent  = c.p;
-        if (modeTag)  modeTag.textContent  = c.tag;
-    }
-    applyMode("signin");
+const logo = $('#logo'), lean = { x: 0, y: 0, tx: -14, ty: 8 };
+addEventListener('pointermove', e => { lean.tx = (e.clientX / innerWidth - 0.35) * 44; lean.ty = (e.clientY / innerHeight - 0.5) * -34; }, { passive: true });
+onFrame((dt, t) => {
+  const k = 1 - Math.exp(-dt * 4), drift = calm() ? 0 : Math.sin(t * 0.6) * 5;
+  lean.x = lerp(lean.x, lean.tx + drift, k); lean.y = lerp(lean.y, lean.ty + drift * 0.4, k);
+  logo.style.fontVariationSettings = `"XROT" ${lean.y.toFixed(1)}, "YROT" ${lean.x.toFixed(1)}`;
+});
+addEventListener('pointerdown', () => { for (let i = 0; i < 4; i++) setTimeout(() => sound.neon(), i * 110); }, { once: true });
 
-    tabs.forEach(function(tab) {
-        tab.addEventListener("click", function() {
-            tabs.forEach(function(t) { t.classList.remove("active"); });
-            tab.classList.add("active");
-            clearMsgs();
-            const which = tab.dataset.tab;
-            formSignin.style.display = which === "signin" ? "" : "none";
-            formSignup.style.display = which === "signup" ? "" : "none";
-            applyMode(which);
-        });
-    });
+// ---- Two short forms ----
 
-    async function postJSON(url, body) {
-        const r = await fetch(url, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-            credentials: "same-origin",
-        });
-        let data;
-        try { data = await r.json(); } catch (e) { data = { ok: false, error: "Bad response." }; }
-        return { status: r.status, data: data };
-    }
+const forms = { up: $('#up'), in: $('#in') };
+function tab(name) {
+  for (const [k, f] of Object.entries(forms)) f.hidden = k !== name;
+  $$('#tabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === name)));
+  if (matchMedia('(hover: hover)').matches) $('input', forms[name]).focus({ preventScroll: true });
+}
+$$('#tabs button').forEach(b => b.addEventListener('click', () => { tab(b.dataset.tab); sound.click(); }));
+$$('.peek').forEach(b => b.addEventListener('click', () => { const i = b.previousElementSibling, show = i.type === 'password'; i.type = show ? 'text' : 'password'; b.setAttribute('aria-pressed', String(show)); i.focus(); }));
 
-    formSignin.addEventListener("submit", async function(e) {
-        e.preventDefault();
-        clearMsgs();
-        const body = {
-            identifier: document.getElementById("signin-id").value.trim(),
-            password: document.getElementById("signin-pw").value,
-        };
-        const result = await postJSON("/api/login", body);
-        if (result.data.ok) {
-            window.location.href = "/lobby";
-        } else {
-            showError(result.data.error || "Sign in failed.");
-        }
-    });
+const RULES = {
+  username: v => (v.trim().length < 2 ? 'At least 2 characters.' : !/[\p{L}\p{N}]/u.test(v) ? 'Use at least one letter or number.' : ''),
+  email: v => (/^\S+@\S+\.\S+$/.test(v.trim()) ? '' : 'That email looks incomplete.'),
+  password: v => (v ? '' : 'Choose a password.'),
+  zip_code: v => (/^\d{5}(-\d{4})?$/.test(v.trim()) ? '' : 'Five digits.'),
+  identifier: v => (v.trim() ? '' : 'Your username or your email.'),
+};
+function mark(input, message = '') {
+  const box = input.closest('.in');
+  box.classList.toggle('bad', !!message); box.classList.toggle('good', !message && !!input.value.trim() && input.name in RULES);
+  $('em', box).textContent = message; input.setAttribute('aria-invalid', String(!!message));
+  return !message;
+}
+const check = input => mark(input, RULES[input.name]?.(input.value) || '');
+$$('.in input').forEach(i => {
+  i.addEventListener('blur', () => { if (i.value || i.closest('.bad')) check(i); });
+  i.addEventListener('input', () => { if (i.closest('.bad')) check(i); });
+});
+/** Put a refusal from the house next to the field it is about. */
+function blame(form, text) {
+  const at = /email/i.test(text) ? 'email' : /password/i.test(text) ? 'password' : /username|account/i.test(text) ? 'username' : null;
+  const input = form.querySelector(`[name="${at}"]`) || form.querySelector('[name=identifier]') || $('input', form);
+  mark(input, text); input.focus();
+}
 
-    formSignup.addEventListener("submit", async function(e) {
-        e.preventDefault();
-        clearMsgs();
-        const body = {
-            username: document.getElementById("su-username").value.trim(),
-            username2: document.getElementById("su-username2").value.trim(),
-            name: document.getElementById("su-name").value.trim(),
-            email: document.getElementById("su-email").value.trim(),
-            password: document.getElementById("su-pw").value,
-            password2: document.getElementById("su-pw2").value,
-            zip_code: document.getElementById("su-zip").value.trim(),
-        };
-        const result = await postJSON("/api/signup", body);
-        if (result.data.ok) {
-            if (result.data.first_admin) {
-                showNotice("Account created — you're the first user, so you've been made admin. Redirecting…");
-            } else {
-                showNotice("Account created. Redirecting…");
-            }
-            setTimeout(function() { window.location.href = "/lobby"; }, 800);
-        } else {
-            showError(result.data.error || "Could not create account.");
-        }
-    });
-})();
+async function submit(form, url, build) {
+  const inputs = $$('input', form), bad = inputs.filter(i => !check(i));
+  const button = $('.go', form), door = $('#door');
+  const refuse = () => { sound.deny(); door.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-11px)' }, { transform: 'translateX(9px)' }, { transform: 'translateX(-5px)' }, { transform: 'none' }], { duration: 340 }); };
+  if (bad.length) { refuse(); bad[0].focus(); return; }
+  button.disabled = true; sound.press();
+  const r = await post(url, build(Object.fromEntries(inputs.map(i => [i.name, i.type === 'password' || i.name === 'password' ? i.value : i.value.trim()]))));
+  if (!r.ok) { button.disabled = false; refuse(); blame(form, r.error); return; }
+  prefs.set('known', true);
+  try { sessionStorage.removeItem('arrived'); } catch { /* private mode */ }
+  const c = centre(button);
+  sound.fanfare(1); sound.whoosh(true, 1.3); fx.ring(c.x, c.y, { end: 420, width: 22, color: '#ffc940' });
+  if (url.endsWith('signup')) fx.fountain(c.x, c.y, 60, { width: 120 }); else fx.burst(c.x, c.y, { n: 46, kinds: ['star', 'spark'], colors: ['#27e9ff', '#ff3d9a', '#ffffff'], speed: [150, 760] });
+  document.body.classList.add('going'); street.goal = 85; sound.step(false);
+  await sleep(calm() ? 150 : 1250);
+  location.href = '/lobby';
+}
+forms.up.addEventListener('submit', e => { e.preventDefault(); submit(forms.up, '/api/signup', d => ({ ...d, name: d.name || d.username, username2: d.username, password2: d.password })); });
+forms.in.addEventListener('submit', e => { e.preventDefault(); submit(forms.in, '/api/login', d => d); });
+tab(prefs.get('known') ? 'in' : 'up');
+$$('.roster img').forEach(i => { i.onerror = () => i.closest('li').remove(); if (i.complete && !i.naturalWidth) i.closest('li').remove(); });
+
+// ---- Live from the floor ----
+
+const grand = new Odometer($('#grand'), boot.pools.grand, 2);
+setInterval(async () => { if (document.hidden) return; const r = await get('/api/public_stats'); if (r.ok) grand.set(r.pools.grand); }, 15000);
+
+const street = new Street(boot.games, { families: boot.families, gate: false });
+street.mode = 'drive'; street.road = 4;
+await street.build();
+const g = boot.games.findIndex(x => x.id === 'geniesgold');
+if (g >= 0) street.setTicker(g, `Grand ${fmt(boot.pools.grand)}   ◆   Major ${fmt(boot.pools.major)}`);
+street.light(140);
+document.body.classList.add('open');
+window.street = street;

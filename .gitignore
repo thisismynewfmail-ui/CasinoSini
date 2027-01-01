@@ -7,3 +7,6 @@ data/.session_secret
 
 # OS
 .DS_Store
+
+# Jackpot pools and recent wins, written while the casino runs
+data/floor.json

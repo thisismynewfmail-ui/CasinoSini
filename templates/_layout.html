@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#04050d">
+<style>@view-transition { navigation: auto; }</style>
+<script>for (const t of ['pageswap', 'pagereveal']) addEventListener(t, e => { const v = e.viewTransition; if (v) for (const p of [v.ready, v.finished]) p.catch(() => {}); });</script>
 <title>{% block title %}Neon Casino{% endblock %}</title>
 <link rel="icon" href="/favicon.ico" type="image/svg+xml">
 <link rel="preload" href="/static/fonts/chakra-petch-600.woff2" as="font" type="font/woff2" crossorigin>

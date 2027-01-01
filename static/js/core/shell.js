@@ -411,9 +411,9 @@ export function refused(r) {
 // Start-up
 // ---------------------------------------------------------------------------
 
+/** Bring a page to life. Without a world, the page paints its own background and picks its own music. */
 export function start(world, { onPress, game } = {}) {
-  setScene(world);
-  loadWorld(world).then(w => sound.score.play(w.music));
+  if (world) { setScene(world); loadWorld(world).then(w => sound.score.play(w.music)); }
   if (boot.state) hud.init(boot.state);
   if (game) { bet.init(game, boot.min_bet); go.init(onPress); }
   document.addEventListener('pointerover', e => { const b = e.target.closest?.('button, .btn, .go, a.pod'); if (b && !b.contains(e.relatedTarget)) sound.hover(); });

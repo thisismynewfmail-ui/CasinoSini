@@ -196,6 +196,7 @@ def create_app(base_dir: str) -> Flask:
     app = Flask(__name__, template_folder=os.path.join(base_dir, "templates"),
                 static_folder=os.path.join(base_dir, "static"))
     app.json.sort_keys = False
+    app.jinja_env.policies["json.dumps_kwargs"] = {}       # the order of games is the order of the street
 
     secret_path = os.path.join(store.DATA_DIR, ".session_secret")
     if not os.path.exists(secret_path):
@@ -211,6 +212,15 @@ def create_app(base_dir: str) -> Flask:
     @app.errorhandler(Refused)
     def refused(err: Refused):
         return jsonify({"ok": False, "error": err.message, **err.extra}), err.status
+
+    @app.errorhandler(404)
+    def missing(_err):
+        if request.path.startswith("/api/"):
+            return jsonify({"ok": False, "error": "There's nothing here."}), 404
+        if request.path.startswith("/static/"):
+            return "", 404
+        return render_template("forbidden.html", title="Wrong turn",
+                               text="There's nothing at this address."), 404
 
     def ok(**fields: Any):
         return jsonify({"ok": True, **fields})
@@ -234,7 +244,7 @@ def create_app(base_dir: str) -> Flask:
         return render_template("login.html", boot={
             "starting": int(casino["starting_tokens"]),
             "pools": store.floor.pools(jackpot_seeds(casino)),
-            "games": [g.card() for g in GAMES.values()],
+            "games": [g.card() for g in GAMES.values()], "families": FAMILIES,
         }, starting=int(casino["starting_tokens"]), games=list(GAMES.values()))
 
     @app.route("/lobby")
@@ -246,13 +256,17 @@ def create_app(base_dir: str) -> Flask:
         return render_template("lobby.html", user=public_user(rec), boot={
             "user": public_user(rec), "state": hud(rec, casino), "min_bet": int(casino["min_bet"]),
             "starting": int(casino["starting_tokens"]), "floor": floor_view(rec, casino),
-            "records": rec.get("stats_by_game") or {},
+            "records": rec.get("stats_by_game") or {}, "open": list(rec.get("open") or {}),
             "games": [g.card() for g in GAMES.values()], "families": FAMILIES,
         })
 
     def floor_view(rec: Dict[str, Any], casino: Dict[str, Any]) -> Dict[str, Any]:
         seeds = jackpot_seeds(casino)
-        return {"pools": store.floor.pools(seeds), "wins": store.floor.wins(seeds)[:12],
+        wins = store.floor.wins(seeds)
+        hits: Dict[str, Any] = {}
+        for win in wins:                     # newest first, so the first per game is its latest
+            hits.setdefault(win["game"], win)
+        return {"pools": store.floor.pools(seeds), "wins": wins[:12], "hits": hits,
                 "bonus": economy.bonus_state(rec, casino), "quests": economy.quest_state(rec),
                 "trophies": economy.trophy_state(rec), "board": leaderboard(rec["username"])}
 
@@ -282,7 +296,7 @@ def create_app(base_dir: str) -> Flask:
             return redirect(url_for("login"))
         if rec.get("role") != "admin":
             return render_template("forbidden.html"), 403
-        return render_template("admin.html", user=public_user(rec), config=get_config())
+        return render_template("admin.html", boot={"config": get_config(), "me": rec["username"]})
 
     # ----------------------- Accounts -------------------------------------
 
@@ -581,6 +595,9 @@ def create_app(base_dir: str) -> Flask:
             100, as_int(cfg["casino"].get("starting_tokens"), "Starting chips must be a number."))
         cfg["casino"]["min_bet"] = max(
             1, as_int(cfg["casino"].get("min_bet"), "Minimum bet must be a number."))
+        if "daily_bonus" in cfg["casino"]:
+            cfg["casino"]["daily_bonus"] = max(
+                0, as_int(cfg["casino"]["daily_bonus"], "The nightly bonus must be a number."))
         set_config(cfg)
         return ok(config=get_config())
 

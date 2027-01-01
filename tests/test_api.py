@@ -1,23 +1,15 @@
 """The API, end to end, against a throwaway data folder."""
 import json
 import os
-import shutil
-import tempfile
 import threading
 import time
 import unittest
 from unittest import mock
 
-os.environ["CASINO_DATA_DIR"] = tempfile.mkdtemp(prefix="casino-test-")
-
-from app import economy, server, store  # noqa: E402
-from app.games import GAMES, chips, crash, geniesgold, mines, wheel  # noqa: E402
+from app import economy, server, store
+from app.games import GAMES, chips, crash, geniesgold, mines, wheel
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-
-def tearDownModule():
-    shutil.rmtree(store.DATA_DIR, ignore_errors=True)
 
 
 class Casino(unittest.TestCase):

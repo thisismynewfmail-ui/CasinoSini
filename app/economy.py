@@ -226,14 +226,19 @@ HOUSE_TROPHIES = (
 )
 
 
+def _trophy_owners() -> List[tuple]:
+    """(trophy, game it belongs to) for everything on the wall."""
+    return [(t, game.id) for game in GAMES.values() for t in game.trophies] + [(t, None) for t in HOUSE_TROPHIES]
+
+
 def trophies() -> List[Trophy]:
-    return [t for game in GAMES.values() for t in game.trophies] + list(HOUSE_TROPHIES)
+    return [t for t, _ in _trophy_owners()]
 
 
 def trophy_state(rec: Dict[str, Any]) -> List[Dict[str, Any]]:
     won = rec.get("trophies") or {}
     return [{"id": t.id, "name": t.name, "how": t.how, "icon": t.icon, "reward": t.reward,
-             "won": won.get(t.id)} for t in trophies()]
+             "game": game, "won": won.get(t.id)} for t, game in _trophy_owners()]
 
 
 # ---------------------------------------------------------------------------
