@@ -1,0 +1,19 @@
+{% extends "_layout.html" %}
+{% import "_macros.html" as ui %}
+{% block title %}{{ game_name }} · Neon Casino{% endblock %}
+{% block kind %}game g-{{ game }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/css/shell.css">
+<link rel="stylesheet" href="/static/css/games.css">
+{% endblock %}
+{% block body %}
+<h1 class="sr">{{ game_name }}</h1>
+{{ ui.hud(true) }}
+<main class="world" id="world" data-shake>{% block stage %}{% endblock %}</main>
+<footer class="deck">
+  <div class="deck-bet" id="bet"></div>
+  <div class="meter"><output id="win" aria-live="off"></output><div class="say" id="say" role="status"></div></div>
+  <div class="deck-act"><div id="toggles"></div><button class="go" id="go"></button></div>
+</footer>
+{% endblock %}
+{% block script %}<script type="module" src="/static/js/games/{{ game }}.js"></script>{% endblock %}

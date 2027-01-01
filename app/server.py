@@ -1,1102 +1,1000 @@
-import json
+"""Neon Casino: pages and API.
+
+The browser only ever asks to play. Outcomes come from ``games``, rewards from
+``economy``, and both are saved through ``store`` before the reply is sent, so
+what the animation shows is always what has already been paid.
+"""
+import copy
+import functools
+import mimetypes
 import os
 import secrets
 import threading
 import time
-import uuid
-from collections import deque
-from typing import Any, Deque, Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
-from flask import (
-    Flask, jsonify, make_response, redirect, render_template,
-    request, send_file, session, url_for, abort
-)
+from flask import Flask, abort, jsonify, redirect, render_template, request, send_file, session, url_for
+from werkzeug.security import check_password_hash, generate_password_hash
 
-from . import utils
+from . import economy, games, store
 
+# Windows can have .js registered as text/plain, which browsers refuse to run as a module.
+for _type, _ext in (("text/javascript", ".js"), ("text/css", ".css"),
+                    ("image/svg+xml", ".svg"), ("font/woff2", ".woff2")):
+    mimetypes.add_type(_type, _ext)
+
+ACTIVE_WINDOW_SEC = 120
+PROFILE_IMG_MAX_BYTES = 1_500_000
+PASSWORD_METHOD = "pbkdf2:sha256:300000"
 
 _config_cache: Dict[str, Any] = {}
-_config_cache_lock = threading.RLock()
-
-# In-memory pending bets: bet_id -> {username, game, amount, settled}
-_pending_bets: Dict[str, Dict[str, Any]] = {}
-_pending_bets_lock = threading.Lock()
-
-# Genie's Gold progressive jackpot pools
-_jackpot_pools: Dict[str, float] = {"grand": 5000, "major": 500, "minor": 100, "mini": 25}
-_jackpot_pools_lock = threading.Lock()
-
+_config_lock = threading.RLock()
 _activity: Dict[str, float] = {}
 _activity_lock = threading.Lock()
-_ACTIVE_WINDOW_SEC = 120
-
-# Rolling feed of genuinely notable wins, newest last. Populated only by real
-# settled bets in /api/win, so nothing in it is invented.
-_recent_wins: Deque[Dict[str, Any]] = deque(maxlen=40)
-_recent_wins_lock = threading.Lock()
-
-_GAME_LABELS = {
-    "crash": "Aether Crash",
-    "mines": "Gem Mines",
-    "plinko": "Crystal Plinko",
-    "wheel": "Fortune Wheel",
-    "geniesgold": "Genie's Gold",
-}
-
-# Rank titles shown beside the player level, one step every five levels.
-_LEVEL_TITLES = [
-    "Newcomer", "Regular", "High Roller", "Whale", "Legend", "Icon",
-    "Mythic", "Immortal", "Ascendant", "Celestial", "Transcendent",
-    "Cosmic", "Eternal", "Infinite", "Beyond", "Apex", "Zenith",
-    "Paragon", "Sovereign", "Absolute",
-]
-
-_QUESTS = [
-    {"id": "play12", "label": "Play 12 rounds", "icon": "&#127922;",
-     "metric": "games_played", "target": 12, "reward": 120},
-    {"id": "win5", "label": "Win 5 rounds", "icon": "&#127942;",
-     "metric": "wins", "target": 5, "reward": 180},
-    {"id": "wager750", "label": "Wager $750", "icon": "&#128176;",
-     "metric": "total_wagered", "target": 750, "reward": 250},
-]
-_QUEST_METRICS = ("games_played", "wins", "total_wagered")
+_signup_lock = threading.Lock()
+_landed: Dict[str, threading.Event] = {}
 
 
-def _record_win_feed(name: str, game: str, wagered: int, payout: int,
-                     kind: str = "win") -> None:
-    """Add a win to the live feed when it is actually worth showing."""
-    if payout <= 0:
-        return
-    mult = payout / wagered if wagered else 0
-    if kind != "jackpot" and not (mult >= 3 or payout >= 500):
-        return
-    with _recent_wins_lock:
-        _recent_wins.append({
-            "name": name,
-            "game": _GAME_LABELS.get(game, game),
-            "game_key": game,
-            "payout": int(payout),
-            "mult": round(mult, 2),
-            "kind": kind,
-            "ts": int(time.time()),
-        })
+class Refused(Exception):
+    """A request the house turns down. Nothing it touched is saved."""
+
+    def __init__(self, message: str, status: int = 400, **extra: Any) -> None:
+        super().__init__(message)
+        self.message, self.status, self.extra = message, status, extra
 
 
-def _bump_activity(username: str) -> None:
-    if not username:
-        return
-    with _activity_lock:
-        _activity[username] = time.time()
-
-
-def _active_users(window_sec: int = _ACTIVE_WINDOW_SEC) -> List[str]:
-    cutoff = time.time() - window_sec
-    with _activity_lock:
-        return [u for u, t in _activity.items() if t >= cutoff]
-
+# ---------------------------------------------------------------------------
+# Config and activity
+# ---------------------------------------------------------------------------
 
 def get_config() -> Dict[str, Any]:
-    with _config_cache_lock:
+    with _config_lock:
         if not _config_cache:
-            _config_cache.update(utils.load_config())
-        return json.loads(json.dumps(_config_cache))
+            _config_cache.update(store.load_config())
+        return copy.deepcopy(_config_cache)
 
 
 def set_config(cfg: Dict[str, Any]) -> None:
-    with _config_cache_lock:
-        utils.save_config(cfg)
+    with _config_lock:
+        store.save_config(cfg)
         _config_cache.clear()
         _config_cache.update(cfg)
 
 
-def _ensure_quest_day(rec: Dict[str, Any]) -> Dict[str, Any]:
-    """Seed today's quest baseline before any stats can move.
-
-    This runs on every authenticated request, so the snapshot is always taken
-    ahead of the day's first settled round — otherwise rounds played before
-    the player happened to open the lobby would not count toward a quest.
-    """
-    today = time.strftime("%Y-%m-%d", time.localtime())
-    q = rec.get("quests") or {}
-    if q.get("date") == today:
-        return rec
-    stats = utils.get_stats(rec.get("username") or "")
-    rec["quests"] = {
-        "date": today,
-        "claimed": [],
-        "base": {m: int(stats.get(m, 0) or 0) for m in _QUEST_METRICS},
-    }
-    utils.save_user(rec)
-    return rec
+def casino_config() -> Dict[str, Any]:
+    return get_config()["casino"]
 
 
-def _require_user() -> Optional[Dict[str, Any]]:
-    uname = session.get("username")
-    if not uname:
-        return None
-    rec = utils.load_user(uname)
+def jackpot_rules(casino: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    return casino["geniesgold"]["jackpots"]
+
+
+def jackpot_seeds(casino: Dict[str, Any]) -> Dict[str, float]:
+    return {tier: rule["seed"] for tier, rule in jackpot_rules(casino).items()}
+
+
+def _touch(username: str) -> None:
+    with _activity_lock:
+        _activity[username] = time.time()
+
+
+def active_users() -> List[str]:
+    cutoff = time.time() - ACTIVE_WINDOW_SEC
+    with _activity_lock:
+        return [u for u, t in _activity.items() if t >= cutoff]
+
+
+# ---------------------------------------------------------------------------
+# Request helpers
+# ---------------------------------------------------------------------------
+
+def body() -> Dict[str, Any]:
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
+def as_int(value: Any, message: str) -> int:
+    if isinstance(value, bool):
+        raise Refused(message)
+    try:
+        return int(value)
+    except (TypeError, ValueError, OverflowError):
+        raise Refused(message) from None
+
+
+def current_user() -> Optional[Dict[str, Any]]:
+    username = session.get("username")
+    rec = store.load_user(username) if username else None
     if rec:
-        _bump_activity(rec.get("username") or uname)
-        _ensure_quest_day(rec)
+        _touch(rec["username"])
     return rec
 
 
-def _require_admin() -> Optional[Dict[str, Any]]:
-    rec = _require_user()
-    if rec and rec.get("role") == "admin":
-        return rec
+def player(view):
+    """API routes for signed-in players. The view receives their username."""
+    @functools.wraps(view)
+    def wrapped(*args, **kwargs):
+        rec = current_user()
+        if not rec:
+            raise Refused("You're signed out. Sign in to keep playing.", 401)
+        return view(rec["username"], *args, **kwargs)
+    return wrapped
+
+
+def admin(view):
+    @functools.wraps(view)
+    def wrapped(*args, **kwargs):
+        rec = current_user()
+        if not rec or rec.get("role") != "admin":
+            raise Refused("Admin only.", 403)
+        return view(*args, **kwargs)
+    return wrapped
+
+
+PUBLIC_FIELDS = ("username", "name", "email", "role", "zip_code", "ui", "tokens",
+                 "stats", "avatar_ts", "created", "last_login")
+
+
+def public_user(rec: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: rec.get(k) for k in PUBLIC_FIELDS}
+
+
+# ---------------------------------------------------------------------------
+# Player state as the browser sees it
+# ---------------------------------------------------------------------------
+
+def begin_session(rec: Dict[str, Any]) -> None:
+    stats = economy.stats_of(rec)
+    session.clear()
+    session["username"] = rec["username"]
+    session["sit"] = [int(time.time()), stats["total_wagered"], stats["total_won"], stats["games_played"]]
+
+
+def session_state(stats: Dict[str, Any]) -> Dict[str, Any]:
+    """This sitting: chips won minus chips bet. Bonuses and rewards don't count."""
+    sit = session.get("sit")
+    if not sit:
+        sit = [int(time.time()), stats["total_wagered"], stats["total_won"], stats["games_played"]]
+        session["sit"] = sit
+    started, wagered, won, rounds = sit
+    return {
+        "elapsed_sec": max(0, int(time.time()) - started),
+        "net": (stats["total_won"] - won) - (stats["total_wagered"] - wagered),
+        "rounds": max(0, stats["games_played"] - rounds),
+    }
+
+
+def hud(rec: Dict[str, Any], casino: Dict[str, Any]) -> Dict[str, Any]:
+    stats = economy.stats_of(rec)
+    quests = economy.quest_state(rec)
+    return {
+        "tokens": int(rec.get("tokens") or 0),
+        "stats": stats,
+        "level": economy.level_state(stats),
+        "lamp": economy.lamp_state(rec, casino),
+        "quests_ready": quests["ready"] + int(quests["match"]["ready"]),
+        "session": session_state(stats),
+    }
+
+
+def leaderboard(me: str, limit: int = 8) -> Dict[str, Any]:
+    active = set(active_users())
+    rows = []
+    for u in store.list_users():
+        level = economy.level_state(economy.stats_of(u))
+        rows.append({
+            "username": u["username"], "name": u.get("name") or u["username"],
+            "tokens": int(u.get("tokens") or 0), "avatar_ts": u.get("avatar_ts") or 0,
+            "active": u["username"] in active, "level": level["level"], "title": level["title"],
+        })
+    rows.sort(key=lambda r: -r["tokens"])
+    for i, row in enumerate(rows):
+        row["rank"] = i + 1
+    mine = next((r for r in rows if r["username"] == me), None)
+    return {"leaderboard": rows[:limit], "mine": mine, "me": me,
+            "ahead": rows[mine["rank"] - 2] if mine and mine["rank"] > 1 else None,
+            "total_players": len(rows), "active_now": len(active)}
+
+
+# ---------------------------------------------------------------------------
+# Rounds
+# ---------------------------------------------------------------------------
+
+def open_rounds(rec: Dict[str, Any]) -> Dict[str, Any]:
+    return rec.setdefault("open", {})
+
+
+def place(rec: Dict[str, Any], amount: Any, casino: Dict[str, Any], cost: float = 1.0) -> List[int]:
+    """Check a bet and take it from the balance. Returns [bet, chips it cost]."""
+    bet = as_int(amount, "Enter a bet in whole chips.")
+    minimum = int(casino["min_bet"])
+    if bet < minimum:
+        raise Refused(f"The minimum bet is {minimum} chips.")
+    stake = games.chips(bet, cost)
+    if stake > int(rec.get("tokens") or 0):
+        raise Refused("Not enough chips for that bet.", short=True)
+    economy.take_bet(rec, stake)
+    return [bet, stake]
+
+
+def finish(rec: Dict[str, Any], game: str, bet: int, payout: int, pay: float,
+           casino: Dict[str, Any], facts: Optional[Dict[str, int]] = None,
+           kind: str = "win", bonus_round: bool = False) -> Dict[str, Any]:
+    events = economy.settle(rec, game, bet, payout, pay, casino, facts, bonus_round)
+    if kind == "jackpot" or (payout > bet and (pay >= 5 or payout >= 500)):
+        store.floor.add_win({
+            "name": rec.get("name") or rec["username"], "username": rec["username"],
+            "avatar_ts": rec.get("avatar_ts") or 0, "game": game,
+            "payout": payout, "pay": round(pay, 2), "kind": kind, "ts": int(time.time()),
+        }, jackpot_seeds(casino))
+    return events
+
+
+def crash_outcome(flight: Dict[str, Any], now: float) -> Optional[str]:
+    """"auto", "crash", or None while the rocket is still climbing."""
+    auto = flight.get("auto")
+    if auto and auto <= flight["point"]:
+        return "auto" if now >= flight["start"] + games.crash_seconds(auto) else None
+    return "crash" if now >= flight["start"] + games.crash_seconds(flight["point"]) else None
+
+
+def crash_land(rec: Dict[str, Any], outcome: str, pay: float, casino: Dict[str, Any]) -> Dict[str, Any]:
+    flight = open_rounds(rec).pop("crash")
+    payout = games.chips(flight["bet"], pay) if pay else 0
+    facts = {"crash_2x": int(pay >= 2), "crash_5x": int(pay >= 5)}
+    events = finish(rec, "crash", flight["bet"], payout, pay, casino, facts)
+    points = (rec.get("crash_points") or [])[-19:] + [flight["point"]]
+    rec["crash_points"] = points
+    result = {"round": flight["id"], "result": outcome, "pay": pay, "payout": payout,
+              "bet": flight["bet"], "point": flight["point"], "events": events}
+    rec["last_flight"] = result
+    signal = _landed.pop(flight["id"], None)
+    if signal:
+        signal.set()
+    return result
+
+
+def crash_settle_due(rec: Dict[str, Any], casino: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    flight = open_rounds(rec).get("crash")
+    outcome = crash_outcome(flight, time.time()) if flight else None
+    if not outcome:
+        return None
+    return crash_land(rec, outcome, flight["auto"] if outcome == "auto" else 0, casino)
+
+
+def crash_settle_stale(username: str, casino: Dict[str, Any]) -> None:
+    """Settle a flight that ended while nobody was watching, in its own save."""
+    with store.edit_user(username) as rec:
+        crash_settle_due(rec, casino)
+
+
+def mines_view(game: Dict[str, Any]) -> Dict[str, Any]:
+    gems, bombs = len(game["gems"]), game["bombs"]
+    left = games.MINES_TILES - bombs - gems
+    return {
+        "round": game["id"], "bet": game["bet"], "bombs": bombs, "gems": game["gems"],
+        "pay": games.mines_multiplier(bombs, gems),
+        "payout": games.chips(game["bet"], games.mines_multiplier(bombs, gems)) if gems else 0,
+        "next_pay": games.mines_multiplier(bombs, gems + 1) if left else None,
+        "safe": round(left / (games.MINES_TILES - gems), 4),
+    }
+
+
+def mines_ladder(bombs: int) -> List[float]:
+    return [games.mines_multiplier(bombs, n) for n in range(1, games.MINES_TILES - bombs + 1)]
+
+
+def open_for_page(rec: Dict[str, Any], game: str) -> Any:
+    """Anything unfinished in this game, without giving away how it ends."""
+    rounds = open_rounds(rec)
+    if game == "mines" and rounds.get("mines"):
+        return mines_view(rounds["mines"])
+    if game == "crash" and rounds.get("crash"):
+        f = rounds["crash"]
+        return {"round": f["id"], "bet": f["bet"], "auto": f["auto"],
+                "elapsed": max(0.0, time.time() - f["start"])}
+    if game == "geniesgold" and rounds.get("wish"):
+        return wish_offer(rounds["wish"])
     return None
 
 
-def _json_error(msg: str, status: int = 400):
-    return jsonify({"ok": False, "error": msg}), status
+def wish_offer(wish: Dict[str, Any]) -> Dict[str, Any]:
+    return {"bet": wish["bet"], "scatters": wish["scatters"], "options": [
+        {"id": key, "name": rule["name"], "mult": rule["mult"], "wilds": bool(rule["wilds"]),
+         "spins": games.wish_spins(key, wish["scatters"])} for key, rule in games.WISHES.items()]}
 
 
-def _public_user(rec: Dict[str, Any]) -> Dict[str, Any]:
-    safe = dict(rec)
-    safe.pop("password", None)
-    return safe
-
-
-def get_jackpot_pools() -> Dict[str, float]:
-    with _jackpot_pools_lock:
-        return dict(_jackpot_pools)
+def game_rules(game: str, casino: Dict[str, Any]) -> Dict[str, Any]:
+    """Tables the page needs to draw the game and its odds sheet."""
+    if game == "geniesgold":
+        scatter = games.scatter_odds()
+        return {
+            "strips": games.SLOT_STRIPS, "lines": games.PAYLINES, "pays": games.SLOT_PAYS,
+            "power_cost": games.POWER_COST,
+            "blessing_in": round(1 / games.BLESSING_CHANCE),
+            "power_blessing_in": round(1 / games.POWER_BLESSING_CHANCE),
+            "wish_in": round(1 / sum(p for n, p in scatter.items() if n >= 3)),
+            "jackpots": jackpot_rules(casino), "pools": store.floor.pools(jackpot_seeds(casino)),
+            "feed": casino["geniesgold"]["jackpot_feed_pct"],
+        }
+    if game == "crash":
+        return {"rate": games.CRASH_RATE, "max": games.CRASH_MAX, "return": games.CRASH_RETURN}
+    if game == "mines":
+        return {"tiles": games.MINES_TILES, "return": games.MINES_RETURN,
+                "ladders": {b: mines_ladder(b) for b in range(1, games.MINES_MAX_BOMBS + 1)}}
+    if game == "plinko":
+        odds = games.plinko_odds()
+        return {"rows": games.PLINKO_ROWS, "tables": games.PLINKO_TABLES, "odds": odds,
+                "returns": {k: games.table_return(v, odds) for k, v in games.PLINKO_TABLES.items()}}
+    return {"wheels": games.WHEELS,
+            "returns": {k: games.table_return(v) for k, v in games.WHEELS.items()}}
 
 
 # ---------------------------------------------------------------------------
-# App factory
+# App
 # ---------------------------------------------------------------------------
 
 def create_app(base_dir: str) -> Flask:
-    template_dir = os.path.join(base_dir, "templates")
-    static_dir = os.path.join(base_dir, "static")
-    app = Flask(__name__, template_folder=template_dir, static_folder=static_dir)
+    app = Flask(__name__, template_folder=os.path.join(base_dir, "templates"),
+                static_folder=os.path.join(base_dir, "static"))
+    app.json.sort_keys = False
 
-    secret_path = os.path.join(utils.DATA_DIR, ".session_secret")
-    if os.path.exists(secret_path):
-        with open(secret_path, "rb") as f:
-            app.secret_key = f.read()
-    else:
-        key = secrets.token_bytes(32)
+    secret_path = os.path.join(store.DATA_DIR, ".session_secret")
+    if not os.path.exists(secret_path):
         with open(secret_path, "wb") as f:
-            f.write(key)
-        app.secret_key = key
+            f.write(secrets.token_bytes(32))
+    with open(secret_path, "rb") as f:
+        app.secret_key = f.read()
 
-    with _config_cache_lock:
+    with _config_lock:
         _config_cache.clear()
-        _config_cache.update(utils.load_config())
+        _config_cache.update(store.load_config())
+
+    @app.errorhandler(Refused)
+    def refused(err: Refused):
+        return jsonify({"ok": False, "error": err.message, **err.extra}), err.status
+
+    def ok(**fields: Any):
+        return jsonify({"ok": True, **fields})
 
     # ----------------------- Pages ----------------------------------------
 
     @app.route("/favicon.ico")
     def favicon():
-        """Browsers request this on every page; serve the house mark."""
-        path = os.path.join(static_dir, "img", "favicon.svg")
-        if os.path.exists(path):
-            return send_file(path, mimetype="image/svg+xml",
-                             max_age=60 * 60 * 24 * 30)
-        return ("", 204)
+        return send_file(os.path.join(app.static_folder, "img", "favicon.svg"),
+                         mimetype="image/svg+xml", max_age=86400)
 
     @app.route("/")
     def root():
-        if session.get("username"):
-            return redirect(url_for("lobby"))
-        return redirect(url_for("login"))
+        return redirect(url_for("lobby" if session.get("username") else "login"))
 
     @app.route("/login")
     def login():
-        if session.get("username"):
+        if current_user():
             return redirect(url_for("lobby"))
-        return render_template(
-            "login.html",
-            starting_tokens=int(get_config().get("casino", {}).get("starting_tokens", 1000)),
-        )
+        casino = casino_config()
+        return render_template("login.html", boot={
+            "starting": int(casino["starting_tokens"]),
+            "pools": store.floor.pools(jackpot_seeds(casino)),
+        }, starting=int(casino["starting_tokens"]))
 
     @app.route("/lobby")
     def lobby():
-        rec = _require_user()
+        rec = current_user()
         if not rec:
             return redirect(url_for("login"))
-        stats = utils.get_stats(rec["username"])
-        return render_template("lobby.html", user=_public_user(rec),
-                               tokens=utils.get_tokens(rec["username"]),
-                               stats=stats,
-                               level=_level_state(stats),
-                               game_stats=utils.get_game_stats(rec["username"]),
-                               min_bet=int(get_config().get("casino", {}).get("min_bet", 5)))
+        casino = casino_config()
+        return render_template("lobby.html", user=public_user(rec), boot={
+            "user": public_user(rec), "state": hud(rec, casino), "min_bet": int(casino["min_bet"]),
+            "starting": int(casino["starting_tokens"]), "floor": floor_view(rec, casino),
+            "records": rec.get("stats_by_game") or {},
+        })
+
+    def floor_view(rec: Dict[str, Any], casino: Dict[str, Any]) -> Dict[str, Any]:
+        seeds = jackpot_seeds(casino)
+        return {"pools": store.floor.pools(seeds), "wins": store.floor.wins(seeds)[:12],
+                "bonus": economy.bonus_state(rec, casino), "quests": economy.quest_state(rec),
+                "trophies": economy.trophy_state(rec), "board": leaderboard(rec["username"])}
 
     @app.route("/game/<name>")
-    def game(name):
-        rec = _require_user()
+    def game(name: str):
+        if name not in games.GAMES:
+            abort(404)
+        rec = current_user()
         if not rec:
             return redirect(url_for("login"))
-        if name not in ("crash", "mines", "plinko", "wheel", "geniesgold"):
-            abort(404)
-        stats = utils.get_stats(rec["username"])
-        return render_template(
-            f"games/{name}.html",
-            user=_public_user(rec),
-            tokens=utils.get_tokens(rec["username"]),
-            stats=stats,
-            level=_level_state(stats),
-            game_name=name,
-            min_bet=get_config().get("casino", {}).get("min_bet", 5),
-        )
+        casino = casino_config()
+        with store.edit_user(rec["username"]) as rec:
+            crash_settle_due(rec, casino)
+            boot = {
+                "game": name, "user": public_user(rec), "state": hud(rec, casino),
+                "min_bet": int(casino["min_bet"]), "starting": int(casino["starting_tokens"]),
+                "rules": game_rules(name, casino), "open": open_for_page(rec, name),
+                "history": rec.get("crash_points") or [] if name == "crash" else [],
+            }
+        return render_template(f"games/{name}.html", user=public_user(rec), boot=boot, game=name,
+                               game_name=games.GAME_NAMES[name])
 
     @app.route("/admincontrols")
     def admincontrols():
-        rec = _require_user()
+        rec = current_user()
         if not rec:
             return redirect(url_for("login"))
         if rec.get("role") != "admin":
             return render_template("forbidden.html"), 403
-        return render_template("admin.html", user=_public_user(rec),
-                               config=get_config())
+        return render_template("admin.html", user=public_user(rec), config=get_config())
 
-    # ----------------------- Auth API -------------------------------------
+    # ----------------------- Accounts -------------------------------------
 
     @app.post("/api/signup")
     def api_signup():
-        d = request.get_json(silent=True) or {}
-        username = (d.get("username") or "").strip()
-        username2 = (d.get("username2") or "").strip()
-        name = (d.get("name") or "").strip()
-        email = (d.get("email") or "").strip()
-        password = d.get("password") or ""
-        password2 = d.get("password2") or ""
-        zip_code = (d.get("zip_code") or "").strip()
-
-        if not all([username, username2, name, email, password, password2, zip_code]):
-            return _json_error("All fields are required.")
-        if username != username2:
-            return _json_error("Usernames do not match.")
+        d = body()
+        f = {k: str(d.get(k) or "").strip() for k in
+             ("username", "username2", "name", "email", "zip_code")}
+        password, password2 = str(d.get("password") or ""), str(d.get("password2") or "")
+        if not all([*f.values(), password, password2]):
+            raise Refused("All fields are required.")
+        if f["username"] != f["username2"]:
+            raise Refused("Usernames do not match.")
         if password != password2:
-            return _json_error("Passwords do not match.")
-        if len(username) < 2 or len(username) > 32:
-            return _json_error("Username must be 2–32 characters.")
-        if utils.user_exists(username):
-            return _json_error("That username is taken.")
-        if utils.find_user_by_email(email):
-            return _json_error("That email is already registered.")
-        if "@" not in email or "." not in email:
-            return _json_error("Email looks invalid.")
-
-        role = "base"
-        if not utils.list_users():
-            role = "admin"
-
-        cfg = get_config()
-        starting_tokens = int(cfg.get("casino", {}).get("starting_tokens", 1000))
-        rec = utils.default_user_record(
-            username=username, name=name, email=email, password=password,
-            zip_code=zip_code, role=role,
-        )
-        rec["tokens"] = starting_tokens
-        utils.save_user(rec)
-        session["username"] = rec["username"]
-        return jsonify({"ok": True, "user": _public_user(rec),
-                        "first_admin": role == "admin"})
+            raise Refused("Passwords do not match.")
+        if not 2 <= len(f["username"]) <= 32:
+            raise Refused("Username must be 2–32 characters.")
+        if not any(c.isalnum() for c in f["username"]):
+            raise Refused("Username needs at least one letter or number.")
+        if "@" not in f["email"] or "." not in f["email"]:
+            raise Refused("Email looks invalid.")
+        with _signup_lock:
+            if store.user_exists(f["username"]):
+                raise Refused("That username is taken.")
+            if store.find_user_by_email(f["email"]):
+                raise Refused("That email is already registered.")
+            first = not store.list_users()
+            rec = store.new_user(
+                f["username"], f["name"], f["email"],
+                generate_password_hash(password, method=PASSWORD_METHOD), f["zip_code"],
+                "admin" if first else "base", int(casino_config()["starting_tokens"]))
+            store.save_user(rec)
+        begin_session(rec)
+        return ok(user=public_user(rec), first_admin=first)
 
     @app.post("/api/login")
     def api_login():
-        d = request.get_json(silent=True) or {}
-        ident = (d.get("identifier") or "").strip()
-        password = d.get("password") or ""
+        d = body()
+        ident, password = str(d.get("identifier") or "").strip(), str(d.get("password") or "")
         if not ident or not password:
-            return _json_error("Username/email and password are required.")
-
-        username = ident
-        if not utils.user_exists(username):
-            found = utils.find_user_by_email(ident)
-            if found:
-                username = found
+            raise Refused("Username/email and password are required.")
+        username = ident if store.user_exists(ident) else store.find_user_by_email(ident)
+        if not username:
+            raise Refused("No account found.")
+        with store.edit_user(username) as rec:
+            if rec.get("password_hash"):
+                good = check_password_hash(rec["password_hash"], password)
             else:
-                return _json_error("No account found.")
-
-        rec = utils.load_user(username)
-        if not rec:
-            return _json_error("No account found.")
-        if rec.get("password") != password:
-            return _json_error("Incorrect password.")
-
-        rec["last_login"] = int(time.time())
-        utils.save_user(rec)
-        session["username"] = rec["username"]
-        return jsonify({"ok": True, "user": _public_user(rec)})
+                good = secrets.compare_digest(str(rec.get("password") or "").encode(), password.encode())
+            if not good:
+                raise Refused("Incorrect password.")
+            if "password" in rec:      # an older account: swap the readable password for a hash
+                rec["password_hash"] = generate_password_hash(password, method=PASSWORD_METHOD)
+                del rec["password"]
+            rec["last_login"] = int(time.time())
+        begin_session(rec)
+        return ok(user=public_user(rec))
 
     @app.post("/api/logout")
     def api_logout():
         session.clear()
-        return jsonify({"ok": True})
-
-    # ----------------------- User API -------------------------------------
+        return ok()
 
     @app.get("/api/me")
-    def api_me():
-        rec = _require_user()
-        if not rec:
-            return _json_error("Not logged in.", 401)
-        return jsonify({"ok": True, "user": _public_user(rec),
-                        "tokens": utils.get_tokens(rec["username"]),
-                        "stats": utils.get_stats(rec["username"])})
+    @player
+    def api_me(me: str):
+        rec = store.load_user(me)
+        return ok(user=public_user(rec), **hud(rec, casino_config()))
 
     @app.get("/api/balance")
-    def api_balance():
-        rec = _require_user()
-        if not rec:
-            return _json_error("Not logged in.", 401)
-        return jsonify({"ok": True, "tokens": utils.get_tokens(rec["username"])})
+    @player
+    def api_balance(me: str):
+        return ok(tokens=int(store.load_user(me).get("tokens") or 0))
 
     @app.get("/api/stats")
-    def api_stats():
-        rec = _require_user()
-        if not rec:
-            return _json_error("Not logged in.", 401)
-        return jsonify({"ok": True, "stats": utils.get_stats(rec["username"])})
-
-    PROFILE_IMG_MAX_BYTES = 1_500_000
+    @player
+    def api_stats(me: str):
+        rec = store.load_user(me)
+        return ok(stats=economy.stats_of(rec), by_game=rec.get("stats_by_game") or {})
 
     @app.post("/api/user/settings")
-    def api_user_settings():
-        rec = _require_user()
-        if not rec:
-            return _json_error("Not logged in.", 401)
-        d = request.get_json(silent=True) or {}
-
-        if "zip_code" in d:
-            rec["zip_code"] = (d["zip_code"] or "").strip()
-
-        ui = d.get("ui") or {}
-        if isinstance(ui, dict):
-            allowed_ui = ("theme", "font_size", "bubble_shape")
-            for k in allowed_ui:
-                if k in ui:
-                    rec.setdefault("ui", {})[k] = ui[k]
-
-        utils.save_user(rec)
-        return jsonify({"ok": True, "user": _public_user(rec)})
+    @player
+    def api_user_settings(me: str):
+        d = body()
+        with store.edit_user(me) as rec:
+            if "zip_code" in d:
+                rec["zip_code"] = str(d["zip_code"] or "").strip()
+            if isinstance(d.get("ui"), dict):
+                for k in ("theme", "font_size", "bubble_shape"):
+                    if k in d["ui"]:
+                        rec.setdefault("ui", {})[k] = d["ui"][k]
+        return ok(user=public_user(rec))
 
     @app.post("/api/user/profile_image")
-    def api_user_profile_image():
-        rec = _require_user()
-        if not rec:
-            return _json_error("Not logged in.", 401)
-        d = request.get_json(silent=True) or {}
-        which = (d.get("which") or "").strip().lower()
-        if which not in utils.PROFILE_IMG_KINDS:
-            return _json_error("which must be 'user'.")
-        data_url = d.get("data_url") or ""
-        blob = utils.decode_data_url(data_url)
+    @player
+    def api_profile_image(me: str):
+        d = body()
+        which = str(d.get("which") or "").strip().lower()
+        if which not in store.PROFILE_IMG_KINDS:
+            raise Refused("which must be 'user'.")
+        blob = store.decode_image(d.get("data_url"))
         if not blob:
-            return _json_error("Could not decode image data.")
+            raise Refused("That file isn't a JPEG or PNG image.")
         if len(blob) > PROFILE_IMG_MAX_BYTES:
-            return _json_error("Image too large (must be under 1.5 MB after compression).")
-        ts = utils.save_profile_image(rec["username"], which, blob)
-        return jsonify({"ok": True, "which": which, "ts": ts})
+            raise Refused("Image too large (must be under 1.5 MB).")
+        return ok(which=which, ts=store.save_profile_image(me, which, blob))
 
     @app.post("/api/user/profile_image/remove")
-    def api_user_profile_image_remove():
-        rec = _require_user()
-        if not rec:
-            return _json_error("Not logged in.", 401)
-        d = request.get_json(silent=True) or {}
-        which = (d.get("which") or "").strip().lower()
-        if which not in utils.PROFILE_IMG_KINDS:
-            return _json_error("which must be 'user'.")
-        path = utils.profile_image_path(rec["username"], which)
-        try:
-            if os.path.exists(path):
-                os.remove(path)
-        except OSError:
-            pass
-        rec["avatar_ts"] = 0
-        utils.save_user(rec)
-        return jsonify({"ok": True})
+    @player
+    def api_profile_image_remove(me: str):
+        which = str(body().get("which") or "").strip().lower()
+        if which not in store.PROFILE_IMG_KINDS:
+            raise Refused("which must be 'user'.")
+        store.remove_profile_image(me, which)
+        return ok()
 
-    _TRANSPARENT_PNG = (
-        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01"
-        b"\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
-        b"\x00\x00\x00\rIDATx\x9cc\xf8\xff\xff?\x00\x05\xfe\x02"
-        b"\xfe\xdc\xccY\xe7\x00\x00\x00\x00IEND\xaeB`\x82"
-    )
+    def photo(username: str):
+        path = store.profile_image_path(username)
+        if not os.path.exists(path):
+            abort(404)
+        with open(path, "rb") as f:
+            png = f.read(8) == b"\x89PNG\r\n\x1a\n"
+        return send_file(path, mimetype="image/png" if png else "image/jpeg", max_age=86400)
 
     @app.get("/api/user/profile_image/<which>")
-    def api_user_profile_image_get(which):
-        rec = _require_user()
-        if not rec:
-            return _json_error("Not logged in.", 401)
-        if which not in utils.PROFILE_IMG_KINDS:
+    @player
+    def api_profile_image_get(me: str, which: str):
+        if which not in store.PROFILE_IMG_KINDS:
             abort(404)
-        path = utils.profile_image_path(rec["username"], which)
-        if os.path.exists(path):
-            return send_file(path, mimetype="image/jpeg",
-                             max_age=60 * 60 * 24 * 30)
-        default_path = utils.default_profile_image_path(which)
-        if os.path.exists(default_path):
-            return send_file(default_path, mimetype="image/png",
-                             max_age=60 * 60 * 24 * 30)
-        resp = make_response(_TRANSPARENT_PNG)
-        resp.headers["Content-Type"] = "image/png"
-        resp.headers["Cache-Control"] = f"public, max-age={60 * 60}"
-        return resp
+        return photo(me)
 
     @app.get("/api/user/avatar/<username>")
-    def api_user_avatar(username):
-        """Another player's avatar, for the leaderboard.
+    @player
+    def api_user_avatar(me: str, username: str):
+        return photo(username)
 
-        The per-session endpoint above always serves the *logged-in* user, so
-        it cannot be used for other players. Returns 404 when the player has
-        no custom image, which lets the client fall back to their initial.
-        """
-        if not _require_user():
-            return _json_error("Not logged in.", 401)
-        path = utils.profile_image_path(username, "user")
-        if os.path.exists(path):
-            return send_file(path, mimetype="image/jpeg", max_age=300)
-        abort(404)
+    # ----------------------- Play: Genie's Gold ----------------------------
 
-    # ----------------------- Casino API -----------------------------------
+    @app.post("/api/play/slots")
+    @player
+    def play_slots(me: str):
+        d, casino = body(), casino_config()
+        seeds, power = jackpot_seeds(casino), bool(d.get("power"))
+        with store.edit_user(me) as rec:
+            waiting = open_rounds(rec).get("wish")
+            if waiting:
+                raise Refused("Your wish is still waiting.", wish=wish_offer(waiting))
+            bet, stake = place(rec, d.get("bet"), casino, games.POWER_COST if power else 1.0)
+            feed = stake * float(casino["geniesgold"]["jackpot_feed_pct"]) / 100
+            pools = store.floor.feed(feed, seeds)
+            spin = games.slot_spin(
+                blessing=games.POWER_BLESSING_CHANCE if power else games.BLESSING_CHANCE)
+            tier = games.jackpot_draw(jackpot_rules(casino), bet, power)
+            jackpot = {"tier": tier, "amount": store.floor.take(tier, seeds)} if tier else None
+            lines_paid = games.chips(bet, spin["pay"])
+            payout = lines_paid + (jackpot["amount"] if jackpot else 0)
+            facts = {"reels": 1, "blessings": int(bool(spin["wilds"])), "jackpot": int(bool(tier)),
+                     "wish": int(len(spin["scatters"]) >= 3)}
+            offer = None
+            if facts["wish"]:
+                open_rounds(rec)["wish"] = {"bet": bet, "scatters": len(spin["scatters"])}
+                offer = wish_offer(open_rounds(rec)["wish"])
+            events = finish(rec, "geniesgold", stake, payout, payout / bet, casino, facts,
+                            kind="jackpot" if jackpot else "win")
+            return ok(**spin, bet=bet, stake=stake, lines_paid=lines_paid, payout=payout,
+                      jackpot=jackpot, wish=offer, pools=pools, events=events, state=hud(rec, casino))
 
-    @app.post("/api/bet")
-    def api_bet():
-        rec = _require_user()
-        if not rec:
-            return _json_error("Not logged in.", 401)
-        d = request.get_json(silent=True) or {}
-        game = (d.get("game") or "").strip().lower()
-        if game not in ("crash", "mines", "plinko", "wheel", "geniesgold"):
-            return _json_error("Invalid game.")
-        try:
-            amount = int(d.get("amount", 0))
-        except (TypeError, ValueError):
-            return _json_error("Invalid bet amount.")
-        min_bet = int(get_config().get("casino", {}).get("min_bet", 5))
-        if amount < min_bet:
-            return _json_error(f"Minimum bet is {min_bet}.")
+    @app.post("/api/play/slots/wish")
+    @player
+    def play_wish(me: str):
+        choice, casino = str(body().get("wish") or ""), casino_config()
+        if choice not in games.WISHES:
+            raise Refused("Pick one of the three wishes.")
+        with store.edit_user(me) as rec:
+            waiting = open_rounds(rec).pop("wish", None)
+            if not waiting:
+                raise Refused("There's no wish waiting.")
+            feature = games.wish_play(choice, waiting["scatters"])
+            bet = waiting["bet"]
+            payout = games.chips(bet, feature["pay"])
+            events = finish(rec, "geniesgold", bet, payout, feature["pay"], casino, bonus_round=True)
+            return ok(**feature, bet=bet, payout=payout, events=events, state=hud(rec, casino))
 
-        current = utils.get_tokens(rec["username"])
-        if current < amount:
-            return _json_error("Not enough tokens.")
+    @app.get("/api/geniesgold/jackpots")
+    def api_jackpots():
+        casino = casino_config()
+        return ok(pools=store.floor.pools(jackpot_seeds(casino)), config=jackpot_rules(casino))
 
-        result = utils.remove_tokens(rec["username"], amount)
-        if result is None:
-            return _json_error("Not enough tokens.")
+    # ----------------------- Play: wheel and plinko ------------------------
 
-        bet_id = uuid.uuid4().hex
-        with _pending_bets_lock:
-            _pending_bets[bet_id] = {
-                "username": rec["username"],
-                "game": game,
-                "amount": amount,
-                "settled": False,
-                "ts": int(time.time()),
-            }
+    @app.post("/api/play/wheel")
+    @player
+    def play_wheel(me: str):
+        d, casino = body(), casino_config()
+        wheel = str(d.get("wheel") or "classic")
+        if wheel not in games.WHEELS:
+            raise Refused("Unknown wheel.")
+        with store.edit_user(me) as rec:
+            bet, _ = place(rec, d.get("bet"), casino)
+            spin = games.wheel_spin(wheel)
+            payout = games.chips(bet, spin["pay"])
+            facts = {"wheel_2x": int(spin["pay"] >= 2),
+                     "wheel_top": int(spin["pay"] == max(games.WHEELS[wheel]))}
+            events = finish(rec, "wheel", bet, payout, spin["pay"], casino, facts)
+            return ok(**spin, bet=bet, payout=payout, events=events, state=hud(rec, casino))
 
-        return jsonify({
-            "ok": True,
-            "bet_id": bet_id,
-            "tokens": result,
-            "amount": amount,
-        })
+    @app.post("/api/play/plinko")
+    @player
+    def play_plinko(me: str):
+        d, casino = body(), casino_config()
+        risk = str(d.get("risk") or "medium")
+        if risk not in games.PLINKO_TABLES:
+            raise Refused("Unknown risk level.")
+        with store.edit_user(me) as rec:
+            bet, _ = place(rec, d.get("bet"), casino)
+            drop = games.plinko_drop(risk)
+            payout = games.chips(bet, drop["pay"])
+            facts = {"drops": 1, "plinko_5x": int(drop["pay"] >= 5),
+                     "edge": int(drop["slot"] in (0, games.PLINKO_ROWS))}
+            events = finish(rec, "plinko", bet, payout, drop["pay"], casino, facts)
+            return ok(**drop, bet=bet, payout=payout, events=events, state=hud(rec, casino))
 
-    @app.post("/api/win")
-    def api_win():
-        rec = _require_user()
-        if not rec:
-            return _json_error("Not logged in.", 401)
-        d = request.get_json(silent=True) or {}
-        bet_id = (d.get("bet_id") or "").strip()
-        try:
-            payout = int(d.get("payout", 0))
-        except (TypeError, ValueError):
-            return _json_error("Invalid payout.")
+    # ----------------------- Play: crash -----------------------------------
 
-        with _pending_bets_lock:
-            bet = _pending_bets.get(bet_id)
-            if not bet:
-                return _json_error("Unknown bet.")
-            if bet["username"] != rec["username"]:
-                return _json_error("Bet does not belong to you.")
-            if bet["settled"]:
-                return _json_error("Bet already settled.")
+    @app.post("/api/play/crash/start")
+    @player
+    def crash_start(me: str):
+        d, casino = body(), casino_config()
+        auto = None
+        if d.get("auto"):
+            try:
+                auto = round(float(d["auto"]), 2)
+            except (TypeError, ValueError):
+                raise Refused("Auto cash-out needs a number like 2.00.") from None
+            if not 1.01 <= auto <= games.CRASH_MAX:
+                raise Refused(f"Auto cash-out can be 1.01× to {games.CRASH_MAX:.0f}×.")
+        crash_settle_stale(me, casino)
+        with store.edit_user(me) as rec:
+            if open_rounds(rec).get("crash"):
+                raise Refused("Your last flight is still in the air.",
+                              open=open_for_page(rec, "crash"))
+            bet, _ = place(rec, d.get("bet"), casino)
+            flight = {"id": secrets.token_hex(8), "bet": bet, "auto": auto,
+                      "point": games.crash_point(), "start": time.time()}
+            open_rounds(rec)["crash"] = flight
+            _landed[flight["id"]] = threading.Event()
+            return ok(round=flight["id"], bet=bet, auto=auto, state=hud(rec, casino))
 
-            amount = bet["amount"]
-            bet["settled"] = True
-            _pending_bets[bet_id] = bet
+    @app.get("/api/play/crash/wait")
+    @player
+    def crash_wait(me: str):
+        """Held open until the flight ends, then says how. This is how the page
+        learns the crash point: it is never sent while it still matters."""
+        flight_id, casino = request.args.get("round") or "", casino_config()
+        while True:
+            with store.edit_user(me) as rec:
+                crash_settle_due(rec, casino)
+                flight = open_rounds(rec).get("crash")
+                if not flight or flight["id"] != flight_id:
+                    last = rec.get("last_flight") or {}
+                    if last.get("round") != flight_id:
+                        raise Refused("That flight has been and gone.", 404)
+                    return ok(**last, state=hud(rec, casino))
+                auto = flight["auto"] if flight["auto"] and flight["auto"] <= flight["point"] else None
+                ends = flight["start"] + games.crash_seconds(auto or flight["point"])
+                signal = _landed.setdefault(flight_id, threading.Event())
+            signal.wait(max(0.0, ends - time.time()) + 0.002)
 
-        new_tokens = utils.add_tokens(rec["username"], payout)
-        stats = utils.update_stats_win(rec["username"], amount, payout)
-        utils.update_game_stats(rec["username"], bet["game"], True, amount, payout)
-        _record_win_feed(rec.get("name") or rec["username"], bet["game"], amount, payout)
+    @app.post("/api/play/crash/cashout")
+    @player
+    def crash_cashout(me: str):
+        d, casino = body(), casino_config()
+        now = time.time()
+        with store.edit_user(me) as rec:
+            flight = open_rounds(rec).get("crash")
+            if not flight or flight["id"] != d.get("round"):
+                last = rec.get("last_flight") or {}
+                if last.get("round") and last.get("round") == d.get("round"):
+                    return ok(**last, state=hud(rec, casino))
+                raise Refused("No flight to cash out of.")
+            if crash_outcome(flight, now):
+                return ok(**crash_settle_due(rec, casino), state=hud(rec, casino))
+            climbed = now - flight["start"]
+            pay = games.crash_multiplier(climbed)
+            # Pay the number that was on screen at the click, if the trip here explains the gap.
+            try:
+                shown = math_floor2(float(d.get("shown") or 0))
+            except (TypeError, ValueError):
+                shown = 0.0
+            if games.crash_multiplier(climbed - 0.5) <= shown < pay:
+                pay = max(1.0, shown)
+            return ok(**crash_land(rec, "cashed", pay, casino), state=hud(rec, casino))
 
-        return jsonify({
-            "ok": True,
-            "tokens": new_tokens,
-            "stats": stats,
-            "payout": payout,
-            "level": _level_state(stats),
-        })
+    # ----------------------- Play: mines -----------------------------------
 
-    @app.post("/api/loss")
-    def api_loss():
-        rec = _require_user()
-        if not rec:
-            return _json_error("Not logged in.", 401)
-        d = request.get_json(silent=True) or {}
-        bet_id = (d.get("bet_id") or "").strip()
+    @app.post("/api/play/mines/start")
+    @player
+    def mines_start(me: str):
+        d, casino = body(), casino_config()
+        bombs = as_int(d.get("bombs"), "Pick how many bombs to hide.")
+        if not 1 <= bombs <= games.MINES_MAX_BOMBS:
+            raise Refused(f"Pick 1 to {games.MINES_MAX_BOMBS} bombs.")
+        with store.edit_user(me) as rec:
+            if open_rounds(rec).get("mines"):
+                raise Refused("You have a board in play.", open=open_for_page(rec, "mines"))
+            bet, _ = place(rec, d.get("bet"), casino)
+            board = {"id": secrets.token_hex(8), "bet": bet, "bombs": bombs,
+                     "board": games.mines_board(bombs), "gems": []}
+            open_rounds(rec)["mines"] = board
+            return ok(**mines_view(board), state=hud(rec, casino))
 
-        with _pending_bets_lock:
-            bet = _pending_bets.get(bet_id)
-            if not bet:
-                return _json_error("Unknown bet.")
-            if bet["username"] != rec["username"]:
-                return _json_error("Bet does not belong to you.")
-            if bet["settled"]:
-                return _json_error("Bet already settled.")
+    def mines_end(rec: Dict[str, Any], casino: Dict[str, Any], hit: Optional[int]) -> Dict[str, Any]:
+        board = open_rounds(rec).pop("mines")
+        gems = len(board["gems"])
+        pay = 0 if hit is not None else games.mines_multiplier(board["bombs"], gems)
+        payout = games.chips(board["bet"], pay) if pay else 0
+        sweep = hit is None and gems == games.MINES_TILES - board["bombs"]
+        facts = {"gems": gems, "mines_5": int(hit is None and gems >= 5), "sweep": int(sweep)}
+        events = finish(rec, "mines", board["bet"], payout, pay, casino, facts)
+        return {"over": True, "hit": hit, "board": board["board"], "gems": board["gems"],
+                "pay": pay, "payout": payout, "bet": board["bet"], "sweep": sweep, "events": events}
 
-            amount = bet["amount"]
-            bet["settled"] = True
-            _pending_bets[bet_id] = bet
+    @app.post("/api/play/mines/reveal")
+    @player
+    def mines_reveal(me: str):
+        d, casino = body(), casino_config()
+        with store.edit_user(me) as rec:
+            board = open_rounds(rec).get("mines")
+            if not board or board["id"] != d.get("round"):
+                raise Refused("That board is finished.")
+            tile = as_int(d.get("tile"), "Pick a tile.")
+            if not 0 <= tile < games.MINES_TILES or tile in board["gems"]:
+                raise Refused("Pick an uncovered tile.")
+            if tile in board["board"]:
+                return ok(**mines_end(rec, casino, tile), state=hud(rec, casino))
+            board["gems"].append(tile)
+            if len(board["gems"]) == games.MINES_TILES - board["bombs"]:
+                return ok(**mines_end(rec, casino, None), tile=tile, state=hud(rec, casino))
+            return ok(over=False, tile=tile, **mines_view(board))
 
-        new_tokens = utils.get_tokens(rec["username"])
-        stats = utils.update_stats_loss(rec["username"], amount)
-        utils.update_game_stats(rec["username"], bet["game"], False, amount, 0)
+    @app.post("/api/play/mines/cashout")
+    @player
+    def mines_cashout(me: str):
+        casino = casino_config()
+        with store.edit_user(me) as rec:
+            board = open_rounds(rec).get("mines")
+            if not board or board["id"] != body().get("round"):
+                raise Refused("That board is finished.")
+            if not board["gems"]:
+                raise Refused("Uncover a gem first.")
+            return ok(**mines_end(rec, casino, None), state=hud(rec, casino))
 
-        return jsonify({
-            "ok": True,
-            "tokens": new_tokens,
-            "stats": stats,
-            "level": _level_state(stats),
-        })
-
-    # ----------------------- Engagement: bonus / loyalty / leaderboard -----
-    #
-    # These three endpoints power the behavioural hooks the lobby and Genie's
-    # Gold lean on — but every number they return is REAL. The leaderboard is
-    # the actual standings, the daily bonus actually credits the account, and
-    # loyalty tiers are earned against real lifetime wagering (stats.total_
-    # wagered). Nothing here fabricates scarcity or social proof.
-
-    def _today_str() -> str:
-        return time.strftime("%Y-%m-%d", time.localtime())
-
-    def _yesterday_str() -> str:
-        return time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400))
-
-    def _daily_bonus_amount() -> int:
-        return int(get_config().get("casino", {}).get("daily_bonus", 250))
-
-    def _loyalty_cfg() -> Dict[str, int]:
-        casino = get_config().get("casino", {})
-        return {
-            "tier_size": int(casino.get("loyalty_tier_size", 2000)),
-            "reward": int(casino.get("loyalty_reward", 200)),
-        }
-
-    def _bonus_state(rec: Dict[str, Any]) -> Dict[str, Any]:
-        last = rec.get("last_bonus", "") or ""
-        streak = int(rec.get("bonus_streak", 0) or 0)
-        available = last != _today_str()
-        return {
-            "available": available,
-            "amount": _daily_bonus_amount(),
-            "streak": streak,
-            "last_claimed": last,
-        }
-
-    def _loyalty_state(rec: Dict[str, Any]) -> Dict[str, Any]:
-        cfg = _loyalty_cfg()
-        tier_size = max(1, cfg["tier_size"])
-        wagered = int(utils.get_stats(rec["username"]).get("total_wagered", 0) or 0)
-        earned_tier = wagered // tier_size
-        claimed_tier = int(rec.get("loyalty_claimed_tier", 0) or 0)
-        pending = max(0, earned_tier - claimed_tier)
-        into_tier = wagered - earned_tier * tier_size
-        return {
-            "wagered": wagered,
-            "tier_size": tier_size,
-            "reward": cfg["reward"],
-            "earned_tier": earned_tier,
-            "claimed_tier": claimed_tier,
-            "pending_tiers": pending,
-            "pending_reward": pending * cfg["reward"],
-            "progress": round(into_tier / tier_size, 4),
-            "to_next": tier_size - into_tier,
-        }
-
-    @app.get("/api/daily_bonus")
-    def api_daily_bonus_status():
-        rec = _require_user()
-        if not rec:
-            return _json_error("Not logged in.", 401)
-        return jsonify({"ok": True, "bonus": _bonus_state(rec)})
-
-    @app.post("/api/daily_bonus")
-    def api_daily_bonus_claim():
-        rec = _require_user()
-        if not rec:
-            return _json_error("Not logged in.", 401)
-        today = _today_str()
-        if rec.get("last_bonus", "") == today:
-            return jsonify({"ok": False, "error": "Already claimed today.",
-                            "bonus": _bonus_state(rec),
-                            "tokens": utils.get_tokens(rec["username"])})
-        streak = int(rec.get("bonus_streak", 0) or 0)
-        streak = streak + 1 if rec.get("last_bonus", "") == _yesterday_str() else 1
-        amount = _daily_bonus_amount()
-        # A modest streak kicker, capped — rewards returning without runaway.
-        amount += min(streak - 1, 6) * 25
-        rec["last_bonus"] = today
-        rec["bonus_streak"] = streak
-        utils.save_user(rec)
-        new_tokens = utils.add_tokens(rec["username"], amount)
-        return jsonify({"ok": True, "tokens": new_tokens, "amount": amount,
-                        "streak": streak, "bonus": _bonus_state(utils.load_user(rec["username"]))})
-
-    @app.get("/api/loyalty")
-    def api_loyalty_status():
-        rec = _require_user()
-        if not rec:
-            return _json_error("Not logged in.", 401)
-        return jsonify({"ok": True, "loyalty": _loyalty_state(rec)})
-
-    @app.post("/api/loyalty/claim")
-    def api_loyalty_claim():
-        rec = _require_user()
-        if not rec:
-            return _json_error("Not logged in.", 401)
-        state = _loyalty_state(rec)
-        if state["pending_tiers"] <= 0:
-            return jsonify({"ok": False, "error": "No reward ready yet.",
-                            "loyalty": state,
-                            "tokens": utils.get_tokens(rec["username"])})
-        reward = state["pending_reward"]
-        rec["loyalty_claimed_tier"] = state["earned_tier"]
-        utils.save_user(rec)
-        new_tokens = utils.add_tokens(rec["username"], reward)
-        fresh = utils.load_user(rec["username"])
-        return jsonify({"ok": True, "tokens": new_tokens, "reward": reward,
-                        "loyalty": _loyalty_state(fresh)})
-
-    @app.get("/api/leaderboard")
-    def api_leaderboard():
-        rec = _require_user()
-        if not rec:
-            return _json_error("Not logged in.", 401)
-        active = set(_active_users())
-        rows = []
-        for u in utils.list_users():
-            uname = u.get("username") or ""
-            s = utils.get_stats(uname)
-            lv = _level_state(s)
-            rows.append({
-                "username": uname,
-                "name": u.get("name") or uname,
-                "tokens": int(u.get("tokens", 0) or 0),
-                "wins": s.get("wins", 0),
-                "biggest": int(s.get("total_won", 0) or 0),
-                "avatar_ts": u.get("avatar_ts", 0) or 0,
-                "active": uname in active,
-                "level": lv["level"],
-                "title": lv["title"],
-            })
-        rows.sort(key=lambda r: r["tokens"], reverse=True)
-        for i, r in enumerate(rows):
-            r["rank"] = i + 1
-        me = rec.get("username")
-        my_rank = next((r["rank"] for r in rows if r["username"] == me), None)
-        return jsonify({
-            "ok": True,
-            "leaderboard": rows[:8],
-            "total_players": len(rows),
-            "active_now": len(active),
-            "me": me,
-            "my_rank": my_rank,
-        })
-
-    # ----------------------- Progression: XP / levels / quests -------------
-    #
-    # Player level is DERIVED from real lifetime activity, so it can never
-    # disagree with the account record. Quests measure a real delta against a
-    # snapshot taken the first time the player opens the game on a given day.
-
-    def _xp_for(stats: Dict[str, Any]) -> int:
-        return int(stats.get("games_played", 0) or 0) * 10 + \
-               int(stats.get("total_wagered", 0) or 0) // 5
-
-    def _level_state(stats: Dict[str, Any]) -> Dict[str, Any]:
-        xp = _xp_for(stats)
-        remaining, level, need = xp, 1, 500
-        while remaining >= need and level < 99:
-            remaining -= need
-            level += 1
-            need = int(need * 1.35)
-        return {
-            "level": level,
-            "xp": xp,
-            "into_level": remaining,
-            "level_need": need,
-            "progress": round(remaining / need, 4) if need else 0.0,
-            "title": _LEVEL_TITLES[min(level // 5, len(_LEVEL_TITLES) - 1)],
-        }
-
-    def _quest_state(rec: Dict[str, Any]) -> Dict[str, Any]:
-        stats = utils.get_stats(rec["username"])
-        q = rec.get("quests") or {}
-        today = _today_str()
-        if q.get("date") != today:
-            q = {"date": today, "claimed": [],
-                 "base": {m: int(stats.get(m, 0) or 0) for m in _QUEST_METRICS}}
-            rec["quests"] = q
-            utils.save_user(rec)
-        base, claimed = q.get("base", {}), q.get("claimed", [])
-        out = []
-        for d in _QUESTS:
-            done = int(stats.get(d["metric"], 0) or 0) - int(base.get(d["metric"], 0) or 0)
-            done = max(0, min(done, d["target"]))
-            out.append({
-                "id": d["id"], "label": d["label"], "icon": d["icon"],
-                "target": d["target"], "progress": done,
-                "reward": d["reward"],
-                "complete": done >= d["target"],
-                "claimed": d["id"] in claimed,
-                "pct": round(done / d["target"], 4),
-            })
-        return {"quests": out, "date": today,
-                "ready": sum(1 for x in out if x["complete"] and not x["claimed"])}
-
-    @app.get("/api/progression")
-    def api_progression():
-        rec = _require_user()
-        if not rec:
-            return _json_error("Not logged in.", 401)
-        stats = utils.get_stats(rec["username"])
-        return jsonify({"ok": True, "level": _level_state(stats),
-                        "quests": _quest_state(rec),
-                        "bonus": _bonus_state(rec),
-                        "loyalty": _loyalty_state(rec),
-                        "session": _session_state(rec),
-                        "tokens": utils.get_tokens(rec["username"])})
-
-    @app.post("/api/quests/claim")
-    def api_quest_claim():
-        rec = _require_user()
-        if not rec:
-            return _json_error("Not logged in.", 401)
-        d = request.get_json(silent=True) or {}
-        qid = (d.get("id") or "").strip()
-        state = _quest_state(rec)
-        target = next((q for q in state["quests"] if q["id"] == qid), None)
-        if not target:
-            return _json_error("Unknown quest.")
-        if not target["complete"]:
-            return jsonify({"ok": False, "error": "Not finished yet.", "quests": state})
-        if target["claimed"]:
-            return jsonify({"ok": False, "error": "Already claimed.", "quests": state})
-        rec = utils.load_user(rec["username"])
-        rec.setdefault("quests", {}).setdefault("claimed", []).append(qid)
-        utils.save_user(rec)
-        new_tokens = utils.add_tokens(rec["username"], target["reward"])
-        fresh = utils.load_user(rec["username"])
-        return jsonify({"ok": True, "tokens": new_tokens, "reward": target["reward"],
-                        "quests": _quest_state(fresh)})
-
-    # ----------------------- Session awareness -----------------------------
-    #
-    # A live read on the current sitting: how long, how many rounds, and the
-    # true net result. Players consistently misremember all three, so the
-    # panel shows the real number rather than an encouraging one.
-
-    def _session_state(rec: Dict[str, Any]) -> Dict[str, Any]:
-        stats = utils.get_stats(rec["username"])
-        started = session.get("sess_start")
-        if not started:
-            started = int(time.time())
-            session["sess_start"] = started
-            session["sess_tokens"] = utils.get_tokens(rec["username"])
-            session["sess_games"] = int(stats.get("games_played", 0) or 0)
-        net = utils.get_tokens(rec["username"]) - int(session.get("sess_tokens", 0))
-        rounds = int(stats.get("games_played", 0) or 0) - int(session.get("sess_games", 0))
-        return {
-            "started": started,
-            "elapsed_sec": max(0, int(time.time()) - int(started)),
-            "net": net,
-            "rounds": max(0, rounds),
-        }
-
-    @app.get("/api/session_stats")
-    def api_session_stats():
-        rec = _require_user()
-        if not rec:
-            return _json_error("Not logged in.", 401)
-        return jsonify({"ok": True, "session": _session_state(rec)})
-
-    # ----------------------- Live wins feed (real social proof) ------------
-
-    @app.get("/api/recent_wins")
-    def api_recent_wins():
-        rec = _require_user()
-        if not rec:
-            return _json_error("Not logged in.", 401)
-        with _recent_wins_lock:
-            feed = list(_recent_wins)
-        feed.reverse()
-        return jsonify({"ok": True, "wins": feed[:12]})
+    # ----------------------- Rewards ---------------------------------------
 
     @app.post("/api/reset_tokens")
-    def api_reset_tokens():
-        rec = _require_user()
-        if not rec:
-            return _json_error("Not logged in.", 401)
-        cfg = get_config()
-        starting = int(cfg.get("casino", {}).get("starting_tokens", 1000))
-        rec["tokens"] = starting
-        rec["stats"] = {"wins": 0, "losses": 0, "streak": 0,
-                        "total_wagered": 0, "total_won": 0, "games_played": 0}
-        utils.save_user(rec)
-        return jsonify({"ok": True, "tokens": starting, "stats": rec["stats"]})
+    @player
+    def api_reset_tokens(me: str):
+        """A fresh stack for a player who can't cover the minimum bet."""
+        casino = casino_config()
+        crash_settle_stale(me, casino)
+        with store.edit_user(me) as rec:
+            if open_rounds(rec):
+                raise Refused("Finish your open round first.")
+            if int(rec.get("tokens") or 0) >= int(casino["min_bet"]):
+                raise Refused("You still have chips to play.")
+            rec["tokens"] = int(casino["starting_tokens"])
+            return ok(**hud(rec, casino), state=hud(rec, casino))
 
-    # ----------------------- Admin API ------------------------------------
+    @app.get("/api/daily_bonus")
+    @player
+    def api_daily_bonus(me: str):
+        return ok(bonus=economy.bonus_state(store.load_user(me), casino_config()))
 
-    @app.get("/api/admin/config")
-    def api_admin_config():
-        if not _require_admin():
-            return _json_error("Admin only.", 403)
-        return jsonify({"ok": True, "config": get_config()})
+    @app.post("/api/daily_bonus")
+    @player
+    def api_daily_bonus_claim(me: str):
+        casino = casino_config()
+        with store.edit_user(me) as rec:
+            amount = economy.claim_bonus(rec, casino)
+            if amount is None:
+                raise Refused("Already collected today.")
+            return ok(amount=amount, bonus=economy.bonus_state(rec, casino), state=hud(rec, casino))
 
-    @app.post("/api/admin/config")
-    def api_admin_config_save():
-        if not _require_admin():
-            return _json_error("Admin only.", 403)
-        d = request.get_json(silent=True) or {}
-        new_cfg = d.get("config") or {}
+    @app.get("/api/loyalty")
+    @player
+    def api_loyalty(me: str):
+        return ok(lamp=economy.lamp_state(store.load_user(me), casino_config()))
 
-        try:
-            srv = new_cfg.setdefault("server", {})
-            srv["port"] = int(srv.get("port", 5005))
-            srv["lan_visible"] = bool(srv.get("lan_visible", True))
+    @app.post("/api/loyalty/claim")
+    @player
+    def api_loyalty_claim(me: str):
+        casino = casino_config()
+        with store.edit_user(me) as rec:
+            lamp = economy.lamp_state(rec, casino)
+            if not lamp["ready"]:
+                raise Refused("The lamp isn't full yet.")
+            rec["loyalty_claimed_tier"] = lamp["filled"]
+            rec["tokens"] += lamp["reward"]
+            return ok(reward=lamp["reward"], lamps=lamp["ready"], state=hud(rec, casino))
 
-            casino = new_cfg.setdefault("casino", {})
-            casino["starting_tokens"] = max(100, int(casino.get("starting_tokens", 1000)))
-            casino["min_bet"] = max(1, int(casino.get("min_bet", 5)))
-        except (ValueError, TypeError) as exc:
-            return _json_error(f"Invalid number: {exc}")
+    @app.post("/api/quests/claim")
+    @player
+    def api_quest_claim(me: str):
+        casino, quest_id = casino_config(), str(body().get("id") or "")
+        with store.edit_user(me) as rec:
+            reward = (economy.claim_match(rec) if quest_id == "match"
+                      else economy.claim_quest(rec, quest_id))
+            if reward is None:
+                raise Refused("That reward isn't ready.")
+            return ok(reward=reward, quests=economy.quest_state(rec), state=hud(rec, casino))
 
-        set_config(new_cfg)
-        return jsonify({"ok": True, "config": get_config()})
+    @app.get("/api/progression")
+    @player
+    def api_progression(me: str):
+        rec, casino = store.load_user(me), casino_config()
+        return ok(state=hud(rec, casino), bonus=economy.bonus_state(rec, casino),
+                  quests=economy.quest_state(rec), trophies=economy.trophy_state(rec))
 
-    @app.get("/api/admin/users")
-    def api_admin_users():
-        if not _require_admin():
-            return _json_error("Admin only.", 403)
-        out = []
-        for u in utils.list_users():
-            out.append({
-                "username": u.get("username"),
-                "name": u.get("name"),
-                "email": u.get("email"),
-                "role": u.get("role", "base"),
-                "tokens": u.get("tokens", 0),
-                "stats": utils.get_stats(u.get("username") or ""),
-                "created": u.get("created"),
-                "last_login": u.get("last_login"),
-            })
-        return jsonify({"ok": True, "users": out})
+    @app.get("/api/floor")
+    @player
+    def api_floor(me: str):
+        rec, casino = store.load_user(me), casino_config()
+        return ok(state=hud(rec, casino), floor=floor_view(rec, casino))
 
-    @app.get("/api/admin/stats")
-    def api_admin_stats():
-        if not _require_admin():
-            return _json_error("Admin only.", 403)
-        return jsonify({"ok": True, "stats": _gather_stats()})
+    @app.get("/api/session_stats")
+    @player
+    def api_session_stats(me: str):
+        return ok(session=session_state(economy.stats_of(store.load_user(me))))
 
-    @app.post("/api/admin/user_role")
-    def api_admin_user_role():
-        admin = _require_admin()
-        if not admin:
-            return _json_error("Admin only.", 403)
-        d = request.get_json(silent=True) or {}
-        username = d.get("username")
-        role = d.get("role")
-        if role not in ("admin", "base"):
-            return _json_error("Role must be 'admin' or 'base'.")
-        rec = utils.load_user(username)
-        if not rec:
-            return _json_error("No such user.")
-        if role == "base":
-            admins = [u for u in utils.list_users() if u.get("role") == "admin"]
-            if len(admins) <= 1 and rec.get("role") == "admin":
-                return _json_error("Cannot demote the only admin.")
-        rec["role"] = role
-        utils.save_user(rec)
-        return jsonify({"ok": True})
+    @app.get("/api/leaderboard")
+    @player
+    def api_leaderboard(me: str):
+        return ok(**leaderboard(me))
 
-    @app.post("/api/admin/adjust_tokens")
-    def api_admin_adjust_tokens():
-        if not _require_admin():
-            return _json_error("Admin only.", 403)
-        d = request.get_json(silent=True) or {}
-        username = d.get("username")
-        try:
-            amount = int(d.get("amount", 0))
-        except (TypeError, ValueError):
-            return _json_error("Invalid amount.")
-        rec = utils.load_user(username)
-        if not rec:
-            return _json_error("No such user.")
-        current = utils.get_tokens(username)
-        if current + amount < 0:
-            return _json_error("User cannot have negative tokens.")
-        new_balance = utils.add_tokens(username, amount)
-        return jsonify({"ok": True, "tokens": new_balance})
-
-    # ----------------------- Genie's Gold Jackpot API ----------------------
+    @app.get("/api/recent_wins")
+    @player
+    def api_recent_wins(me: str):
+        return ok(wins=store.floor.wins(jackpot_seeds(casino_config()))[:12])
 
     @app.get("/api/public_stats")
     def api_public_stats():
-        """Non-sensitive floor stats for the signed-out landing page."""
-        return jsonify({
-            "ok": True,
-            "players": len(utils.list_users()),
-            "active_now": len(_active_users()),
-            "grand_jackpot": int(get_jackpot_pools().get("grand", 0)),
-            "starting_tokens": int(get_config().get("casino", {}).get("starting_tokens", 1000)),
-        })
+        casino = casino_config()
+        return ok(players=len(store.list_users()), active_now=len(active_users()),
+                  pools=store.floor.pools(jackpot_seeds(casino)),
+                  starting_tokens=int(casino["starting_tokens"]))
 
-    @app.get("/api/geniesgold/jackpots")
-    def api_geniesgold_jackpots():
-        cfg = get_config().get("casino", {}).get("geniesgold", {})
-        pools = get_jackpot_pools()
-        return jsonify({
-            "ok": True,
-            "pools": pools,
-            "config": cfg.get("jackpots", {}),
-        })
+    # ----------------------- Admin -----------------------------------------
 
-    @app.post("/api/geniesgold/jackpot_win")
-    def api_geniesgold_jackpot_win():
-        rec = _require_user()
-        if not rec:
-            return _json_error("Not logged in.", 401)
-        d = request.get_json(silent=True) or {}
-        tier = (d.get("tier") or "").strip().lower()
-        bet_id = (d.get("bet_id") or "").strip()
-        if tier not in ("grand", "major", "minor", "mini"):
-            return _json_error("Invalid jackpot tier.")
+    @app.get("/api/admin/config")
+    @admin
+    def api_admin_config():
+        return ok(config=get_config())
 
-        with _pending_bets_lock:
-            bet = _pending_bets.get(bet_id)
-            if not bet:
-                return _json_error("Unknown bet.")
-            if bet["username"] != rec["username"]:
-                return _json_error("Bet does not belong to you.")
-            if bet["settled"]:
-                return _json_error("Bet already settled.")
-            bet["settled"] = True
-            _pending_bets[bet_id] = bet
-
-        with _jackpot_pools_lock:
-            payout = int(_jackpot_pools.get(tier, 0))
-            cfg = get_config().get("casino", {}).get("geniesgold", {}).get("jackpots", {})
-            seed_map = {"grand": 5000, "major": 500, "minor": 100, "mini": 25}
-            seed = int(cfg.get(tier, {}).get("seed", seed_map.get(tier, 25)))
-            _jackpot_pools[tier] = float(seed)
-
-        new_tokens = utils.add_tokens(rec["username"], payout)
-        stats = utils.update_stats_win(rec["username"], bet["amount"], payout)
-        utils.update_game_stats(rec["username"], "geniesgold", True, bet["amount"], payout)
-        _record_win_feed(rec.get("name") or rec["username"], "geniesgold",
-                         bet["amount"], payout, kind="jackpot")
-        return jsonify({
-            "ok": True,
-            "tokens": new_tokens,
-            "stats": stats,
-            "payout": payout,
-            "tier": tier,
-            "level": _level_state(stats),
-        })
-
-    @app.post("/api/admin/geniesgold_config")
-    def api_admin_geniesgold_config():
-        if not _require_admin():
-            return _json_error("Admin only.", 403)
-        d = request.get_json(silent=True) or {}
+    @app.post("/api/admin/config")
+    @admin
+    def api_admin_config_save():
+        sent = body().get("config")
         cfg = get_config()
-        casino = cfg.setdefault("casino", {})
-        gg = casino.setdefault("geniesgold", {})
-
-        if "jackpot_feed_pct" in d:
-            gg["jackpot_feed_pct"] = max(0, min(10, float(d["jackpot_feed_pct"])))
-        if "jackpots" in d:
-            jp = gg.setdefault("jackpots", {})
-            for tier in ("grand", "major", "minor", "mini"):
-                if tier in d["jackpots"]:
-                    t = d["jackpots"][tier]
-                    jp.setdefault(tier, {})
-                    if "seed" in t:
-                        jp[tier]["seed"] = max(0, int(t["seed"]))
-                    if "base_odds" in t:
-                        jp[tier]["base_odds"] = max(1, int(t["base_odds"]))
-                    if "min_bet" in t:
-                        jp[tier]["min_bet"] = max(1, int(t["min_bet"]))
-
+        for section in ("server", "casino", "ui_defaults"):
+            if isinstance(sent, dict) and isinstance(sent.get(section), dict):
+                changes = {k: v for k, v in sent[section].items() if k != "geniesgold"}
+                cfg[section].update(changes)
+        port = as_int(cfg["server"].get("port"), "Port must be a number.")
+        if not 1024 <= port <= 65535:
+            raise Refused("Port must be between 1024 and 65535.")
+        cfg["server"]["port"] = port
+        cfg["server"]["lan_visible"] = bool(cfg["server"].get("lan_visible", True))
+        cfg["casino"]["starting_tokens"] = max(
+            100, as_int(cfg["casino"].get("starting_tokens"), "Starting chips must be a number."))
+        cfg["casino"]["min_bet"] = max(
+            1, as_int(cfg["casino"].get("min_bet"), "Minimum bet must be a number."))
         set_config(cfg)
-        return jsonify({"ok": True, "config": cfg.get("casino", {}).get("geniesgold", {})})
+        return ok(config=get_config())
+
+    @app.get("/api/admin/users")
+    @admin
+    def api_admin_users():
+        active = set(active_users())
+        return ok(users=[{
+            "username": u["username"], "name": u.get("name"), "email": u.get("email"),
+            "role": u.get("role", "base"), "tokens": int(u.get("tokens") or 0),
+            "stats": economy.stats_of(u), "level": economy.level_state(economy.stats_of(u))["level"],
+            "active": u["username"] in active, "created": u.get("created"),
+            "last_login": u.get("last_login"),
+        } for u in store.list_users()])
+
+    @app.get("/api/admin/stats")
+    @admin
+    def api_admin_stats():
+        users = store.list_users()
+        stats = [economy.stats_of(u) for u in users]
+        top = max(users, key=lambda u: int(u.get("tokens") or 0), default=None)
+        by_game = {g: {"plays": 0, "wagered": 0, "won": 0} for g in games.GAMES}
+        for u in users:
+            for g, s in (u.get("stats_by_game") or {}).items():
+                if g in by_game:
+                    for k in by_game[g]:
+                        by_game[g][k] += int(s.get(k) or 0)
+        active = active_users()
+        return ok(stats={
+            "ts": int(time.time()), "status": "online",
+            "total_users": len(users), "admin_count": sum(u.get("role") == "admin" for u in users),
+            "active_users": len(active), "active_usernames": active,
+            "active_window_sec": ACTIVE_WINDOW_SEC,
+            "total_tokens": sum(int(u.get("tokens") or 0) for u in users),
+            "richest": {"username": (top.get("name") or top["username"]) if top else None,
+                        "tokens": int(top.get("tokens") or 0) if top else 0},
+            "total_wagered": sum(s["total_wagered"] for s in stats),
+            "total_won": sum(s["total_won"] for s in stats),
+            "total_wins": sum(s["wins"] for s in stats),
+            "total_losses": sum(s["losses"] for s in stats),
+            "total_games": sum(s["games_played"] for s in stats),
+            "by_game": [{"game": g, "name": games.GAME_NAMES[g], **v} for g, v in by_game.items()],
+        })
+
+    @app.post("/api/admin/user_role")
+    @admin
+    def api_admin_user_role():
+        d = body()
+        username, role = str(d.get("username") or ""), d.get("role")
+        if role not in ("admin", "base"):
+            raise Refused("Role must be 'admin' or 'base'.")
+        if not username or not store.user_exists(username):
+            raise Refused("No such user.")
+        if role == "base" and [u["username"] for u in store.list_users()
+                               if u.get("role") == "admin"] == [username]:
+            raise Refused("Cannot demote the only admin.")
+        with store.edit_user(username) as rec:
+            rec["role"] = role
+        return ok()
+
+    @app.post("/api/admin/adjust_tokens")
+    @admin
+    def api_admin_adjust_tokens():
+        d = body()
+        username, amount = str(d.get("username") or ""), as_int(d.get("amount", 0), "Invalid amount.")
+        if not username or not store.user_exists(username):
+            raise Refused("No such user.")
+        with store.edit_user(username) as rec:
+            balance = int(rec.get("tokens") or 0) + amount
+            if balance < 0:
+                raise Refused("User cannot have negative chips.")
+            rec["tokens"] = balance
+        return ok(tokens=balance)
 
     @app.get("/api/admin/geniesgold_config")
+    @admin
     def api_admin_geniesgold_config_get():
-        if not _require_admin():
-            return _json_error("Admin only.", 403)
-        cfg = get_config().get("casino", {}).get("geniesgold", {})
-        pools = get_jackpot_pools()
-        return jsonify({"ok": True, "config": cfg, "pools": pools})
+        casino = casino_config()
+        return ok(config=casino["geniesgold"], pools=store.floor.pools(jackpot_seeds(casino)))
+
+    @app.post("/api/admin/geniesgold_config")
+    @admin
+    def api_admin_geniesgold_config():
+        d, cfg = body(), get_config()
+        gg = cfg["casino"]["geniesgold"]
+        if "jackpot_feed_pct" in d:
+            try:
+                gg["jackpot_feed_pct"] = max(0.0, min(10.0, float(d["jackpot_feed_pct"])))
+            except (TypeError, ValueError):
+                raise Refused("Feed must be a percentage.") from None
+        sent = d.get("jackpots") if isinstance(d.get("jackpots"), dict) else {}
+        for tier in games.JACKPOT_TIERS:
+            for key, low in (("seed", 0), ("base_odds", 1), ("min_bet", 1)):
+                if isinstance(sent.get(tier), dict) and key in sent[tier]:
+                    gg["jackpots"][tier][key] = max(
+                        low, as_int(sent[tier][key], f"{tier.title()} {key} must be a number."))
+        set_config(cfg)
+        return ok(config=gg, pools=store.floor.pools(jackpot_seeds(cfg["casino"])))
 
     return app
 
 
-# ---------------------------------------------------------------------------
-# Admin stats
-# ---------------------------------------------------------------------------
-
-def _gather_stats() -> Dict[str, Any]:
-    users = utils.list_users()
-    total_users = len(users)
-    admin_count = sum(1 for u in users if u.get("role") == "admin")
-    active = _active_users()
-
-    total_tokens = 0
-    total_wagered = 0
-    total_won = 0
-    total_wins = 0
-    total_losses = 0
-    total_games = 0
-    richest = {"username": None, "tokens": 0}
-
-    for u in users:
-        uname = u.get("username") or ""
-        tokens = u.get("tokens", 0) or 0
-        total_tokens += tokens
-        if tokens > richest["tokens"]:
-            richest = {"username": u.get("name") or uname, "tokens": tokens}
-        s = utils.get_stats(uname)
-        total_wagered += s.get("total_wagered", 0) or 0
-        total_won += s.get("total_won", 0) or 0
-        total_wins += s.get("wins", 0) or 0
-        total_losses += s.get("losses", 0) or 0
-        total_games += s.get("games_played", 0) or 0
-
-    return {
-        "ts": int(time.time()),
-        "status": "online",
-        "total_users": total_users,
-        "admin_count": admin_count,
-        "active_users": len(active),
-        "active_usernames": active,
-        "active_window_sec": _ACTIVE_WINDOW_SEC,
-        "total_tokens": total_tokens,
-        "richest": richest,
-        "total_wagered": total_wagered,
-        "total_won": total_won,
-        "total_wins": total_wins,
-        "total_losses": total_losses,
-        "total_games": total_games,
-    }
+def math_floor2(value: float) -> float:
+    return int(value * 100 + 1e-6) / 100
